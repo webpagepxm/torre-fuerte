@@ -3,6 +3,8 @@
 
 > Propósito: convertir Slider Bros Studio en un ecosistema real, remoto y verificable, primero de marketing y después de capacitación y control de restaurante. Mantener diseño premium mobile-first heredado de Backstage, adaptado a branding rojo/negro de Slider Bros. Priorizar herramientas reales sobre módulos decorativos.
 
+> **Prioridad vigente (21 nov 2026):** construir antes el [MVP ligero de Gantt, dirección creativa, pendientes, notas y redes básicas](./MVP-PRIMERO.md). Postiz/Metricool completo y Academy quedan para etapas siguientes. Las ventanas históricas de este documento no implican funciones completadas.
+
 ## 0. Reglas y decisiones ya tomadas
 - [x] Dos productos conectados: **Marketing Studio** y **Academy + Operations**.
 - [x] Marketing: hamburguesas/restaurante son protagonistas; Pelusa y Borges aparecen estratégicamente como cómplices traviesos y caóticos. Humor irreverente/absurdo/memes, intensidad contextual; público amplio.
