@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=identity-ux-1" />
+    <link rel="stylesheet" href="./style.css?v=mobile-tabs-1" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=identity-ux-1"></script>
+    <script type="module" src="./app.js?v=mobile-tabs-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -105,6 +105,7 @@
         <details id="accountMenu" class="account-menu" hidden>
           <summary><span class="account-prefix">Tu </span>cuenta</summary>
           <div>
+            <a class="account-install-link" href="./instalar.html">Instalar app</a>
             <button type="button" id="changePass" class="linkbtn" hidden>
               Cambiar clave</button
             ><button id="signout" class="linkbtn" hidden>Cerrar sesión</button>
@@ -241,7 +242,7 @@
             ><button id="newOrder" class="primary">Recibir moto</button>
           </div>
         </div>
-        <nav class="install-guide-access" aria-label="Instalación de la aplicación">
+        <nav id="workspaceInstallGuide" class="install-guide-access" aria-label="Instalación de la aplicación">
           <a class="install-guide-button" href="./instalar.html">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <rect x="6" y="2.5" width="12" height="19" rx="2.5"></rect>
@@ -285,7 +286,7 @@
           >
             <svg class="icon" aria-hidden="true">
               <use href="#icon-orders" /></svg
-            >Órdenes
+            >Órdenes<span id="ordersWebBadge" class="orders-web-badge" hidden></span>
           </button>
           <button
             data-tab="calendar"
@@ -341,8 +342,8 @@
             <span>Para entregar</span><strong id="kpiReady">—</strong>
           </button>
         </section>
-        <section class="order-editing" aria-labelledby="webPendingHeading">
-          <h3 id="webPendingHeading">Solicitudes web por aprobar · <span id="webPendingCount">—</span></h3>
+        <section id="webPendingSection" class="web-pending-panel" aria-labelledby="webPendingHeading">
+          <header class="web-pending-head"><h3 id="webPendingHeading">Solicitudes web por aprobar</h3><span id="webPendingCount" class="web-pending-count">—</span></header>
           <div id="webPendingList" class="day-orders"></div>
         </section>
         <div class="workbench">
