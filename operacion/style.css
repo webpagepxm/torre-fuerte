@@ -3043,15 +3043,15 @@ dialog::backdrop {
 .workspace-module-hint { display:none; }
 @media(max-width:760px){
   #workspace > .tabs {
-    position:sticky; top:72px; z-index:19; width:auto; left:auto;
+    position:sticky; top:0; z-index:19; width:auto; left:auto;
     display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
-    padding:8px; margin:0 0 18px; background:var(--white);
+    padding:6px; margin:0 0 18px; background:var(--white);
     border:1px solid #c9d4ee; border-radius:14px;
     box-shadow:0 4px 12px #27325316;
   }
   #workspace > .tabs button {
     position:relative; display:flex; flex-direction:column; align-items:center;
-    justify-content:center; gap:5px; min-height:62px; min-width:0;
+    justify-content:center; gap:4px; min-height:52px; min-width:0;
     padding:8px 3px; border:1px solid transparent; border-radius:9px;
     background:var(--paper); color:var(--ink); font-size:12px;
     font-weight:600; line-height:1.25; text-align:center;
@@ -3071,5 +3071,7 @@ dialog::backdrop {
     display:block; grid-column:1/-1; grid-row:3;
     margin:0; font-size:13px; color:var(--muted); line-height:1.45;
   }
-  #workspace .panel,#workspace #customerProfile { scroll-margin-top:166px; }
+  /* En móvil la cabecera de marca está en el flujo normal (no es fija). */
+  #workspace .panel,#workspace #customerProfile { scroll-margin-top:82px; }
+  #workspace :is(button,input,select,textarea,a):focus-visible { scroll-margin-top:82px; }
 }
