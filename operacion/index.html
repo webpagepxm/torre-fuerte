@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=docs-ux-1" />
+    <link rel="stylesheet" href="./style.css?v=identity-ux-1" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=crm-ux-1"></script>
+    <script type="module" src="./app.js?v=identity-ux-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -691,7 +691,7 @@
             ></textarea>
           </label>
         </div>
-        <div id="manualIdentityReview" class="order-editing" hidden></div>
+        <div id="manualIdentityReview" class="order-editing identity-panel" hidden></div>
         <p id="newMessage" class="inline-feedback" role="status" hidden></p>
         <div class="dialogactions">
           <button type="button" data-close="newDialog">Cancelar</button
@@ -714,7 +714,7 @@
       </div>
       <div class="dialogcontent">
         <div id="orderInfo" class="orderinfo"></div>
-        <section class="order-editing" aria-labelledby="customerDirectoryHeading">
+        <section class="order-editing identity-panel" aria-labelledby="customerDirectoryHeading">
           <h3 id="customerDirectoryHeading">Expediente del cliente</h3>
           <div id="customerDirectoryBody" aria-live="polite"></div>
           <p id="customerDirectoryMessage" class="inline-feedback" role="status" hidden></p>
