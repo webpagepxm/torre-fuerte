@@ -3014,3 +3014,27 @@ dialog::backdrop {
 .identity-history p { padding:6px 0; }
 #manualIdentityReview { margin-inline:20px; }
 @media(max-width:760px){.identity-panel{padding:12px}.identity-fields{grid-template-columns:minmax(0,1fr)}.identity-field select{font-size:16px}.identity-save{width:100%}#manualIdentityReview{margin-inline:16px}}
+
+/* Navegación móvil: cada pestaña conserva su propio contenido. */
+.web-pending-panel { border:1px solid #e5d7b5; border-radius:12px; padding:14px; margin:0 0 18px; background:#fffcf5; min-width:0; }
+.web-pending-head { display:flex; align-items:center; gap:10px; margin:0 0 10px; }
+.web-pending-head h3 { margin:0; font-size:16px; font-weight:600; line-height:1.35; }
+.web-pending-count { background:var(--pending-bg); color:var(--pending); font-size:12px; font-weight:650; border-radius:6px; padding:3px 8px; }
+#webPendingList { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:8px; }
+.web-pending-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; min-height:64px; border:1px solid #e5d7b5; text-align:left; padding:10px 12px; }
+.web-pending-copy { display:grid; gap:3px; min-width:0; overflow-wrap:anywhere; }
+.web-pending-copy strong { font-size:14px; font-weight:600; }
+.web-pending-copy small { color:var(--muted); font-size:12px; line-height:1.4; }
+.orders-web-badge { display:inline-flex; align-items:center; justify-content:center; padding:1px 5px; min-width:18px; border-radius:10px; font-size:11px; font-weight:650; line-height:1.5; background:var(--pending-bg); color:var(--pending); flex:none; }
+.account-install-link { display:flex; align-items:center; min-height:44px; padding:8px 12px; border-radius:var(--radius); font-size:14px; font-weight:500; }
+.account-install-link:hover { background:var(--raised); }
+@media(max-width:760px){
+ .install-guide-access { display:none; }
+ .tabs { gap:2px; }
+ .tabs button { flex:1 1 0; min-width:0; justify-content:center; gap:5px; padding:10px 4px; font-size:13px; }
+ .tabs .icon { width:17px; height:17px; }
+ .web-pending-panel { padding:12px; margin-bottom:12px; }
+ .customers-panel { padding:14px; gap:14px; }
+ .customer-filters { grid-template-columns:minmax(0,1fr); gap:8px; }
+}
+@media(max-width:360px){.tabs button{font-size:12px;gap:4px}.tabs .icon{width:15px;height:15px}.orders-web-badge{padding-inline:4px}}
