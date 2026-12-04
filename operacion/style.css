@@ -3066,7 +3066,7 @@ dialog::backdrop {
     position:absolute; top:5px; right:6px; min-width:17px;
     border:1px solid #e5d7b5; line-height:1.4; padding:1px 4px;
   }
-  #workspace > .workspacehead { gap:8px; padding-bottom:16px; }
+  #workspace .workspacehead { gap:8px; padding-bottom:16px; }
   #workspace .workspace-module-hint {
     display:block; grid-column:1/-1; grid-row:3;
     margin:0; font-size:13px; color:var(--muted); line-height:1.45;
@@ -3074,4 +3074,65 @@ dialog::backdrop {
   /* En móvil la cabecera de marca está en el flujo normal (no es fija). */
   #workspace .panel,#workspace #customerProfile { scroll-margin-top:82px; }
   #workspace :is(button,input,select,textarea,a):focus-visible { scroll-margin-top:82px; }
+}
+
+/* Mobile app layout: navigation never overlaps the independently scrolling content. */
+.workspace-scroll { display:contents; }
+@media screen and (max-width:760px) {
+  body:has(#workspace:not([hidden])) {
+    display:flex;
+    flex-direction:column;
+    height:100vh;
+    height:100dvh;
+    min-height:0;
+    margin:0;
+    overflow:hidden;
+  }
+  body:has(#workspace:not([hidden])) > .topbar {
+    flex:0 0 64px;
+    position:relative;
+    z-index:20;
+  }
+  body:has(#workspace:not([hidden])) > .shell {
+    flex:1 1 0;
+    display:flex;
+    flex-direction:column;
+    width:100%;
+    min-height:0;
+    margin:0;
+    padding:0;
+    overflow:hidden;
+  }
+  #workspace:not([hidden]) {
+    display:flex;
+    flex-direction:column;
+    flex:1 1 0;
+    min-height:0;
+    min-width:0;
+    overflow:hidden;
+  }
+  #workspace > .tabs {
+    position:relative;
+    inset:auto;
+    flex:0 0 auto;
+    z-index:1;
+    margin:10px 16px 12px;
+  }
+  #workspace > .workspace-scroll {
+    display:block;
+    flex:1 1 0;
+    min-height:0;
+    min-width:0;
+    overflow-y:auto;
+    overflow-x:hidden;
+    overscroll-behavior-y:contain;
+    -webkit-overflow-scrolling:touch;
+    padding:2px 16px max(32px,env(safe-area-inset-bottom));
+    scroll-padding-top:8px;
+    scroll-padding-bottom:16px;
+  }
+  #workspace .panel,#workspace #customerProfile,
+  #workspace :is(button,input,select,textarea,a):focus-visible {
+    scroll-margin-top:8px;
+  }
 }
