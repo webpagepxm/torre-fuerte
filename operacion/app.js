@@ -1430,11 +1430,83 @@ function customerPhoneKey(value) {
 function customerNameKey(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("es").replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
+let directoryBusy=false;
+function customerNameSimilar(a,b) {
+  a=customerNameKey(a); b=customerNameKey(b);
+  if(a===b) return a.length>=4;
+  if(Math.min(a.length,b.length)<5) return false;
+  const x=a.split(" "),y=b.split(" ");
+  if(x.length>=2 && y.length>=2 && (x.every(t=>y.includes(t))||y.every(t=>x.includes(t)))) return true;
+  if(Math.abs(a.length-b.length)>2) return false;
+  let row=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){let next=[i];for(let j=1;j<=b.length;j++) next[j]=Math.min(next[j-1]+1,row[j]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=next;}
+  return row[b.length]<=1 || (Math.min(a.length,b.length)>=12 && row[b.length]<=2);
+}
+async function renderCustomerDirectory(order,version){
+  const holder=$("customerDirectoryBody"), active=()=>selected?.id===order.id && version===orderLoadVersion && $("orderDialog").open;
+  holder.textContent="Consultando expediente…";
+  showOrderFeedback("customerDirectoryMessage","");
+  try{
+    const phone=customerPhoneKey(order.client_phone);
+    const {data:customers,error}=await db.from("tf_customers").select("id,full_name,phone,phone_key").order("full_name").limit(1000);
+    if(error)throw error;
+    if(!active())return;
+    holder.replaceChildren();
+    if(order.customer_id){
+      const {data:c,error:ce}=await db.from("tf_customers").select("id,full_name,phone").eq("id",order.customer_id).single();
+      const {data:history,error:he}=await db.from("tf_requests").select("id,folio,motorcycle,service,status").eq("customer_id",order.customer_id).order("created_at",{ascending:false}).limit(50);
+      if(ce||he)throw ce||he;
+      if(!active())return;
+      textRow(holder,"Cliente vinculado",c.full_name+" · "+c.phone);
+      textRow(holder,"ID de cliente",c.id.slice(0,8).toUpperCase());
+      textRow(holder,"Historial",history.length===50?"50 órdenes recientes":history.length+" orden(es)");
+      for(const r of history)textRow(holder,r.folio,r.motorcycle+" · "+r.service+" · "+(states[r.status]||r.status));
+      return;
+    }
+    const candidates=customers.filter(c=>(phone && c.phone_key===phone)||customerNameSimilar(c.full_name,order.client_name));
+    const note=document.createElement("p");note.textContent=candidates.length?"Revisa las coincidencias antes de crear otro cliente.":"Sin coincidencias en el directorio consultado. Verifica los datos antes de registrar.";holder.append(note);
+    const select=document.createElement("select");select.setAttribute("aria-label","Cliente del expediente");
+    select.add(new Option("Selecciona cliente",""));
+    for(const c of candidates)select.add(new Option(c.full_name+" · "+c.phone+(c.phone_key===phone?" · mismo teléfono":" · nombre similar"),c.id));
+    select.add(new Option("Registrar cliente nuevo","new"));holder.append(select);
+    const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta del expediente");moto.disabled=true;holder.append(moto);
+    const confirmLabel=document.createElement("label"), confirm=document.createElement("input");confirm.type="checkbox";confirmLabel.append(confirm,document.createTextNode(" Confirmo que es la persona y motocicleta correctas; si comparte teléfono, es un cliente distinto."));holder.append(confirmLabel);
+    const save=document.createElement("button");save.type="button";save.className="primary";save.textContent="Vincular expediente";save.disabled=true;holder.append(save);
+    let choiceVersion=0;
+    function update(){save.disabled=directoryBusy||!select.value||!moto.value||!confirm.checked||moto.disabled;}
+    select.addEventListener("change",async()=>{
+      const v=++choiceVersion;confirm.checked=false;moto.replaceChildren();moto.disabled=true;update();
+      if(!select.value)return;
+      if(select.value!=="new"){
+        const {data,error}=await db.from("tf_motorcycles").select("id,model,model_year,plate").eq("customer_id",select.value).order("created_at");
+        if(!active()||v!==choiceVersion)return;
+        if(error){showOrderFeedback("customerDirectoryMessage","No pudimos consultar las motos.",true);return;}
+        moto.add(new Option("Selecciona motocicleta",""));
+        for(const m of data)moto.add(new Option(m.model+(m.model_year?" · "+m.model_year:"")+(m.plate?" · "+m.plate:""),m.id));
+      }
+      moto.add(new Option("Registrar otra motocicleta","new"));moto.disabled=false;update();
+    });
+    moto.addEventListener("change",()=>{confirm.checked=false;update()});confirm.addEventListener("change",update);
+    save.addEventListener("click",async()=>{
+      if(!active()||save.disabled||savingOrder||directoryBusy)return;
+      directoryBusy=true;save.disabled=true;select.disabled=true;moto.disabled=true;confirm.disabled=true;
+      try{
+        const {data,error}=await db.rpc("tf_link_customer_order",{p_order:order.id,p_customer:select.value==="new"?null:select.value,p_motorcycle:moto.value==="new"?null:moto.value,p_new_customer:select.value==="new",p_new_motorcycle:moto.value==="new",p_confirm_shared_phone:confirm.checked});
+        if(error||!data?.customer_id)throw error||Error("Sin confirmación");
+        if(!active())return;
+        selected={...selected,...data};records=records.map(r=>r.id===data.id?data:r);
+        await renderCustomerDirectory(selected,version);
+        showOrderFeedback("customerDirectoryMessage","Expediente vinculado.");
+      }catch(e){if(active())showOrderFeedback("customerDirectoryMessage","No se pudo vincular. Revisa los datos y vuelve a abrir la orden.",true);}
+      finally{directoryBusy=false;if(active()){select.disabled=false;moto.disabled=false;confirm.disabled=false;update();}}
+    });
+  }catch(e){if(active()){holder.textContent="Expediente no disponible. Cierra y abre de nuevo la orden.";}}
+}
 function webCustomerHistory(record, allRecords) {
   const phone=customerPhoneKey(record.client_phone), name=customerNameKey(record.client_name);
   const earlier=allRecords.filter(r=>r.id!==record.id && r.status!=="cancelada" && Date.parse(r.created_at)<Date.parse(record.created_at));
   const byPhone=phone ? earlier.filter(r=>customerPhoneKey(r.client_phone)===phone) : [];
-  const byName=name.length>=4 ? earlier.filter(r=>customerNameKey(r.client_name)===name) : [];
+  const byName=name.length>=4 ? earlier.filter(r=>customerNameSimilar(r.client_name,record.client_name)) : [];
   const matches=byPhone.length ? byPhone : byName;
   const conflict=byPhone.some(r=>customerNameKey(r.client_name)!==name);
   const completed=byPhone.filter(r=>r.status==="entregada");
@@ -1731,6 +1803,7 @@ async function openOrder(id) {
   hideOrderGuide();
   $("orderDialog").showModal();
   $("orderDialog").scrollTop = 0;
+  void renderCustomerDirectory(selected,version);
   try {
     const data = await readLines(db, id);
     if (version !== orderLoadVersion || !$("orderDialog").open) return;
