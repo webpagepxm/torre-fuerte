@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=crm-ux-1" />
+    <link rel="stylesheet" href="./style.css?v=docs-ux-1" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -736,28 +736,24 @@
           </div>
           <p id="bookingActionMessage" role="status" class="inline-feedback" hidden></p>
         </section>
-        <section
-          class="document-panel document-panel--moto"
-          aria-labelledby="docMotoHeading"
-        >
-          <div>
-            <h3 id="docMotoHeading">Comanda para la moto</h3>
-            <p>Ticket interno · sin precios · 76 mm</p>
-          </div>
-          <button
-            type="button"
-            id="printOrder"
-            aria-label="Imprimir comanda para la moto"
-          >
-            Imprimir
-          </button>
-        </section>
-        <p id="printMessage" class="inline-feedback" role="status" hidden></p>
-        <a href="#docClientHeading" id="jumpToNote" class="jump-link"
-          >Ir a la nota de servicio ↓</a
-        >
+        <section class="workshop-zone" aria-labelledby="workshopZoneHeading">
+          <header class="workshop-zone__head">
+            <span class="document-role">01 · Uso interno</span>
+            <h3 id="workshopZoneHeading">Trabajo del taller</h3>
+            <p>Control de la moto y avances del servicio.</p>
+          </header>
+          <section class="document-panel document-panel--moto" aria-labelledby="docMotoHeading">
+            <div class="document-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" class="icon"><path d="M6 8V3h12v5M6 17H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6zM18 11h1"/></svg></div>
+            <div class="document-moto-copy">
+              <span class="document-panel__eyebrow">Ticket interno · Sin precios</span>
+              <h3 id="docMotoHeading">Comanda para la moto</h3>
+              <p>Imprime el ticket de 76 mm para identificar la moto en el taller.</p>
+            </div>
+            <button type="button" id="printOrder" aria-label="Imprimir comanda para la moto">Imprimir comanda</button>
+          </section>
+          <p id="printMessage" class="inline-feedback" role="status" hidden></p>
         <div id="orderEditing" class="order-editing">
-          <h3>Trabajo del taller</h3>
+          <h4 class="workshop-status-title">Estado y notas internas</h4>
           <div class="formgrid">
             <label
               >Estado<select id="orderStatus">
@@ -821,6 +817,8 @@
             </p>
           </div>
         </section>
+        </section>
+        <div class="order-zone-nav"><a href="#docClientHeading" id="jumpToNote" class="jump-link">Ir a la nota de servicio ↓</a></div>
         <button type="button" id="orderTutorialButton" class="guide-trigger">
           Guía de esta orden
         </button>
@@ -846,16 +844,17 @@
           class="document-panel document-panel--client"
           aria-labelledby="docClientHeading"
         >
-          <div class="document-panel__header">
+          <header class="document-panel__header">
+            <div class="document-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" class="icon"><path d="M6 3h9l5 5v13H6zM14 3v6h6M9 13h8M9 17h8"/></svg></div>
             <div>
-              <span class="document-panel__eyebrow"
-                >Para el cliente · con precios</span
-              >
+              <span class="document-role">02 · Para el cliente</span>
               <h3 id="docClientHeading" tabindex="-1">Nota de servicio</h3>
-              <p>Mano de obra y refacciones</p>
+              <p>Mano de obra, refacciones y precios en MXN.</p>
             </div>
-          </div>
+            <span class="document-price-label">Con precios</span>
+          </header>
           <div class="document-panel__body">
+            <h4 class="document-subheading">Desglose de trabajos y refacciones</h4>
             <p id="linesState" class="lines-state" role="status">
               Cargando desglose…
             </p>
@@ -878,7 +877,9 @@
               aria-live="polite"
               hidden
             ></p>
-            <div class="document-panel__actions">
+            <div class="document-export">
+              <h4 class="document-subheading">Entregar nota al cliente</h4>
+              <div class="document-panel__actions">
               <button
                 type="button"
                 id="pdfDownload"
@@ -899,6 +900,7 @@
               Puedes compartir el PDF por WhatsApp desde tu teléfono. No es una
               factura fiscal.
             </p>
+            </div>
           </div>
         </section>
       </div>
