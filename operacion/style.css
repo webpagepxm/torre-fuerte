@@ -2992,3 +2992,25 @@ dialog::backdrop {
  .document-panel--client .service-total { margin-left:0; width:100%; text-align:left; }
  .document-panel--client .itemfooter { gap:12px; }
 }
+
+/* Vinculación del expediente: etiquetas, estados y confirmación táctil. */
+.identity-panel { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:18px; margin:18px 0; min-width:0; }
+.identity-panel h3 { font-size:18px; font-weight:650; margin:0 0 12px; }
+#customerDirectoryBody,#manualIdentityReview { display:grid; gap:12px; }
+#customerDirectoryBody p,#manualIdentityReview p { margin:0; line-height:1.5; overflow-wrap:anywhere; }
+.identity-notice,#manualIdentityReview > p { font-size:14px; color:var(--muted); }
+.identity-summary { background:var(--white); border:1px solid var(--line); padding:12px; border-radius:8px; }
+.identity-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.identity-field { display:grid; gap:6px; min-width:0; font-size:13px; font-weight:600; }
+.identity-field select { width:100%; min-width:0; min-height:48px; font-weight:400; font-size:15px; }
+.identity-field select:disabled { background:var(--raised); color:var(--muted); opacity:1; }
+.identity-confirm { display:flex; align-items:center; gap:12px; padding:12px; background:var(--white); border:1px solid var(--line); border-radius:8px; min-height:48px; cursor:pointer; font-size:14px; font-weight:400; line-height:1.45; }
+.identity-confirm input[type="checkbox"],#newCustomerConfirmLabel input[type="checkbox"] { appearance:auto; display:block; width:20px; height:20px; min-height:20px; min-width:20px; padding:0; margin:0; flex:0 0 20px; accent-color:var(--red); }
+.identity-confirm span { flex:1; min-width:0; }
+.identity-save { justify-self:start; min-height:48px; }
+.identity-linked { color:var(--positive-ink); font-size:13px; font-weight:600; }
+.identity-history { border-top:1px solid var(--line); padding-top:10px; font-size:13px; }
+.identity-history summary { min-height:44px; cursor:pointer; font-weight:600; color:var(--muted); padding:10px 0; }
+.identity-history p { padding:6px 0; }
+#manualIdentityReview { margin-inline:20px; }
+@media(max-width:760px){.identity-panel{padding:12px}.identity-fields{grid-template-columns:minmax(0,1fr)}.identity-field select{font-size:16px}.identity-save{width:100%}#manualIdentityReview{margin-inline:16px}}
