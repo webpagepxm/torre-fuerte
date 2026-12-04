@@ -1262,7 +1262,7 @@ mobileCalendar.addEventListener("change", () => {
 document.querySelectorAll("[data-tab]").forEach((button) =>
   button.addEventListener("click", () => {
     const changed=button.getAttribute("aria-selected")!=="true";
-    if(changed&&currentUser&&(finBusy||cashBusy)&&!$("financeSection").hidden)return;
+    if(changed&&currentUser&&(finBusy||cashBusy)&&!$("financeSection").hidden){message("Espera a que se confirme la operación financiera.");return;}
     document.querySelectorAll("[data-tab]").forEach((b) => {
       b.classList.toggle("active", b === button);
       b.setAttribute("aria-selected", String(b === button));
@@ -2639,7 +2639,7 @@ function finAmount(input){const v=Number(input.value);if(!input.value.trim()||!N
 function finMetrics(parent,values){const dl=crmNode("dl","crm-fields finance-metrics");for(const [label,val] of values)crmField(dl,label,val);parent.append(dl);}
 function finFeedback(parent,msg,bad=false){let p=parent.querySelector(".fin-feedback");if(!p){p=crmNode("p","fin-feedback");parent.prepend(p);}p.textContent=msg;p.classList.toggle("is-error",bad);}
 async function finCall(action,order,data){const {data:result,error}=await db.rpc("tf_fin_command",{p_action:action,p_order:order,p_data:data});if(error)throw error;return result;}
-function syncFinanceLineLock(){if(finState?.charge){for(const c of $("items").querySelectorAll("input,select,button"))c.disabled=true;$("addItem").disabled=true;$("saveItems").disabled=true;$("linesState").textContent="Importe final cerrado. Los conceptos ya no se pueden modificar.";}}
+function syncFinanceLineLock(){if(finState?.charge){for(const c of $("items").querySelectorAll("input,select,button"))c.disabled=true;$("addItem").disabled=true;$("saveItems").disabled=true;$("total").textContent=moneyCents(finState.charge.total_cents);$("linesState").textContent="Importe final registrado en Caja. Los conceptos ya no se pueden modificar.";}}
 async function loadOrderFinance(id,version){
  const user=currentUser;
  try{const {data,error}=await db.from("tf_charges").select("*").eq("request_id",id).maybeSingle();
@@ -2712,7 +2712,7 @@ function renderOrderFinance(){
  for(const p of f.payments){const card=crmNode("div","crm-bike");card.append(crmNode("strong","",moneyCents(p.amount_cents)+" · "+p.method+(p.reversed_at?" · Revertido":"")),crmNode("p","crm-empty",new Date(p.created_at).toLocaleString("es-MX")+(p.note?" · "+p.note:"")));if(!p.reversed_at){card.append(finButton("Registrar devolución / reversión",()=>{const note=prompt("Motivo de la devolución o reversión:");if(note&&note.trim().length>=3&&confirm("¿Confirmas que se revirtió o devolvió este pago?"))void runOrderFin("reverse",{payment_id:p.id,note});}));}payments.append(card);}
 }
 async function runCash(action,data){
- if(cashBusy)return;cashBusy=true;const holder=$("cashContent"),user=currentUser,controls=[...holder.querySelectorAll("button,input,select")];controls.forEach(x=>x.disabled=true);
+ if(cashBusy||!cashVisible())return;cashBusy=true;const holder=$("cashContent"),user=currentUser,controls=[...holder.querySelectorAll("button,input,select")];controls.forEach(x=>x.disabled=true);
  try{await finCall(action,null,data);if(user===currentUser&&cashVisible()){await loadCash();finFeedback(holder,"Movimiento guardado.");}}
  catch(e){if(user===currentUser&&cashVisible())finFeedback(holder,e?.message||"No se pudo confirmar.",true);}
  finally{cashBusy=false;controls.forEach(x=>x.disabled=false);}
