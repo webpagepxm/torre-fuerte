@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=ops-download-guide-20261111-1" />
+    <link rel="stylesheet" href="./style.css?v=customers-ui-2" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=customers-tab-1"></script>
+    <script type="module" src="./app.js?v=customers-ui-2"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -60,6 +60,7 @@
           <rect x="3" y="5" width="18" height="16" rx="2" />
           <path d="M16 3v4M8 3v4M3 11h18" />
         </symbol>
+        <symbol id="icon-customers" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M20 21v-2a4 4 0 0 0-3-3.9"/><circle cx="10" cy="7" r="4"/></symbol>
         <symbol id="icon-check" viewBox="0 0 24 24">
           <path d="m5 12 4 4L19 6" />
         </symbol>
@@ -298,7 +299,7 @@
               <use href="#icon-calendar" /></svg
             >Calendario
           </button>
-          <button data-tab="customers" id="customersTab" aria-controls="customersSection" role="tab" tabindex="-1" aria-selected="false">Clientes</button>
+          <button data-tab="customers" id="customersTab" aria-controls="customersSection" role="tab" tabindex="-1" aria-selected="false"><svg class="icon" aria-hidden="true"><use href="#icon-customers"/></svg>Clientes</button>
         </div>
         <section
           class="activity-summary"
@@ -453,18 +454,25 @@
               <button id="exportCsv">Exportar CSV</button>
             </div>
           </section>
-          <section id="customersSection" class="panel" role="tabpanel" aria-labelledby="customersTab" hidden>
-            <h2>Clientes</h2>
-            <div class="formgrid">
+          <section id="customersSection" class="panel customers-panel" role="tabpanel" aria-labelledby="customersTab" hidden>
+            <header class="customers-heading"><h2>Directorio de clientes</h2><p>Consulta tus clientes, motos e historial de servicios.</p></header>
+            <div class="customer-metrics">
+              <div><span>Registrados</span><strong id="customerTotal">—</strong></div>
+              <div><span>Recurrentes</span><strong id="customerRepeat">—</strong></div>
+              <div><span>Por revisar</span><strong id="customerDuplicates">—</strong></div>
+            </div>
+            <div class="customer-filters">
               <label>Buscar<input id="customerSearch" type="search" placeholder="Nombre, teléfono, moto o placa"></label>
               <label>Mostrar<select id="customerFilter"><option value="">Todos</option><option value="repeat">Recurrentes</option><option value="duplicate">Posibles duplicados</option></select></label>
             </div>
-            <p id="customerListStatus" role="status"></p>
-            <div id="customerList"></div>
-            <div id="customerProfile" class="order-editing" hidden></div>
-            <h3>Órdenes sin expediente</h3>
-            <p>Vincula las órdenes anteriores cuando confirmes la identidad del cliente.</p>
-            <div id="unlinkedCustomerOrders"></div>
+            <p id="customerListStatus" class="customer-status" role="status"></p>
+            <div id="customerList" class="customer-list"></div>
+            <div id="customerProfile" class="order-editing customer-profile" hidden></div>
+            <details class="customer-backlog" id="customerBacklog" open>
+              <summary><span>Órdenes sin expediente</span><span id="customerBacklogCount" class="customer-count">—</span></summary>
+              <p>Vincula las órdenes anteriores cuando confirmes la identidad del cliente.</p>
+              <div id="unlinkedCustomerOrders" class="customer-list"></div>
+            </details>
           </section>
           <section
             id="calendarSection"

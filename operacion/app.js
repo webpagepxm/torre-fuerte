@@ -1437,9 +1437,17 @@ function clearCustomerTab(){
   $("customerList").replaceChildren();$("customerProfile").replaceChildren();$("customerProfile").hidden=true;
   $("unlinkedCustomerOrders").replaceChildren();$("customerListStatus").textContent="";
   $("customerSearch").value="";$("customerFilter").value="";
+  for(const id of ["customerTotal","customerRepeat","customerDuplicates","customerBacklogCount"])$(id).textContent="—";
 }
-function customerButton(label,action){
-  const b=document.createElement("button");b.type="button";b.className="day-order";b.textContent=label;b.addEventListener("click",action);return b;
+function customerButton(label,action,subtitle="",tag=""){
+  const b=document.createElement("button");b.type="button";b.className="customer-row";
+  const body=document.createElement("span");body.className="customer-row-body";
+  const title=document.createElement("strong");title.textContent=label;body.append(title);
+  if(subtitle){const detail=document.createElement("small");detail.textContent=subtitle;body.append(detail);}
+  b.append(body);
+  if(tag){const mark=document.createElement("span");mark.className="customer-row-tag";mark.textContent=tag;b.append(mark);}
+  const arrow=document.createElement("span");arrow.className="customer-row-arrow";arrow.textContent="›";arrow.setAttribute("aria-hidden","true");b.append(arrow);
+  b.addEventListener("click",action);return b;
 }
 async function loadCustomerTab(){
   const v=++customerTabVersion,user=currentUser;
@@ -1460,9 +1468,10 @@ async function loadCustomerTab(){
 function renderUnlinkedCustomerOrders(){
   const holder=$("unlinkedCustomerOrders");holder.replaceChildren();
   const rows=records.filter(r=>!r.customer_id);
+  $("customerBacklogCount").textContent=recordsLoaded?String(rows.length):"—";
   if(!rows.length){holder.textContent=recordsLoaded?"No hay órdenes sin vincular en la lista cargada.":"Cargando órdenes…";return;}
   const p=document.createElement("p");p.textContent=rows.length+" orden(es) sin vincular"+(rows.length>30?" · primeras 30":"");holder.append(p);
-  for(const r of rows.slice(0,30))holder.append(customerButton(r.folio+" · "+r.client_name+" · "+r.motorcycle,()=>openOrder(r.id)));
+  for(const r of rows.slice(0,30))holder.append(customerButton(r.client_name,()=>openOrder(r.id),r.folio+" · "+r.motorcycle,"Vincular"));
 }
 function renderCustomerTab(){
   const term=customerNameKey($("customerSearch").value),digits=$("customerSearch").value.replace(/\D/g,""),filter=$("customerFilter").value;
@@ -1473,9 +1482,10 @@ function renderCustomerTab(){
     return {c,motos,orders,duplicate,repeat:orders.filter(o=>o.status==="entregada").length>=2};
   });
   const visible=rows.filter(x=>(!term||customerNameKey([x.c.full_name,x.c.phone,...x.motos.map(m=>m.model+" "+(m.plate||""))].join(" ")).includes(term)||(digits.length>=3&&x.c.phone_key.includes(digits)))&&(!filter||(filter==="repeat"?x.repeat:x.duplicate)));
+  $("customerTotal").textContent=String(rows.length);$("customerRepeat").textContent=String(rows.filter(x=>x.repeat).length);$("customerDuplicates").textContent=String(rows.filter(x=>x.duplicate).length);
   $("customerListStatus").textContent=visible.length+" de "+rows.length+" clientes cargados · "+rows.filter(x=>x.repeat).length+" recurrentes · "+rows.filter(x=>x.duplicate).length+" por revisar"+([customerTabRows,customerTabMotos,customerTabOrders].some(a=>a.length>=1000)?" · listado limitado a 1000 registros por consulta":"");
-  if(!visible.length){holder.textContent=rows.length?"No hay coincidencias.":"Todavía no hay clientes vinculados. Abre una orden sin expediente para registrar el primero.";return;}
-  for(const x of visible)holder.append(customerButton(x.c.full_name+" · "+x.c.phone+" · "+x.orders.length+" órdenes"+(x.repeat?" · Recurrente":"")+(x.duplicate?" · Revisar duplicado":""),()=>openCustomerProfile(x.c)));
+  if(!visible.length){const empty=document.createElement("div");empty.className="customer-empty";const title=document.createElement("strong");title.textContent=rows.length?"No hay coincidencias":"Todavía no hay clientes vinculados";const note=document.createElement("p");note.textContent=rows.length?"Prueba otro nombre, teléfono o filtro.":"Vincula una orden de la lista inferior para crear tu primer expediente.";empty.append(title,note);holder.append(empty);return;}
+  for(const x of visible)holder.append(customerButton(x.c.full_name,()=>openCustomerProfile(x.c),x.c.phone+" · "+x.motos.length+" moto(s) · "+x.orders.length+" órdenes",x.duplicate?"Revisar":x.repeat?"Recurrente":""));
 }
 async function openCustomerProfile(c){
   const v=++customerProfileVersion,user=currentUser,holder=$("customerProfile");holder.hidden=false;holder.textContent="Cargando expediente…";
