@@ -1498,6 +1498,7 @@ async function openCustomerProfile(c){
     const phone=customerPhoneKey(c.phone);if(phone){const wa=document.createElement("a");wa.className="jump-link";wa.textContent="Contactar por WhatsApp";wa.href="https://wa.me/"+(phone.length===10?"52"+phone:phone);wa.target="_blank";wa.rel="noopener noreferrer";holder.append(wa);}
     for(const other of customerTabRows.filter(x=>x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name))))textRow(holder,"Posible duplicado",other.full_name+" · "+other.phone);
     textRow(holder,"Motocicletas",String(m.data.length)+(m.data.length===100?"+":""));
+    holder.append(customerButton("+ Agregar moto",()=>openAddBike(c)));
     for(const bike of m.data){textRow(holder,"Moto",bike.model+(bike.model_year?" · "+bike.model_year:"")+(bike.plate?" · "+bike.plate:""));holder.append(customerButton("Nuevo servicio · "+bike.model,()=>startCustomerService(c,bike)));}
     textRow(holder,"Historial",o.data.length===50?"50 órdenes recientes":o.data.length+" órdenes");
     for(const r of o.data){holder.append(customerButton(r.folio+" · "+r.service+" · "+(states[r.status]||r.status),async()=>{if(!records.some(x=>x.id===r.id)){const {data,error}=await db.from("tf_requests").select("*").eq("id",r.id).single();if(error||!data||user!==currentUser)return;records.push(data);}openOrder(r.id);}));}
@@ -1513,6 +1514,72 @@ function startCustomerService(c,bike){
   newOrderIdentity={customer_id:c.id,motorcycle_id:bike.id};
   for(const name of ["client_name","client_phone","motorcycle","motorcycle_year"])f.namedItem(name).readOnly=true;
   $("customerMatches").hidden=true;
+}
+let bikeOwner=null,bikeSaving=false,bikeDraftId=null,manualDraftKey=null,manualChoice=null;
+function openAddBike(c){
+ if(bikeSaving||!currentUser)return;
+ bikeOwner=c;bikeDraftId=crypto.randomUUID();$("addBikeForm").reset();$("addBikeOwner").textContent=c.full_name;
+ showOrderFeedback("addBikeMessage","");$("addBikeDialog").showModal();
+}
+for(const id of ["closeAddBike","cancelAddBike"])$(id).addEventListener("click",()=>{if(!bikeSaving)$("addBikeDialog").close();});
+$("addBikeDialog").addEventListener("cancel",e=>{if(bikeSaving)e.preventDefault();});
+$("addBikeForm").addEventListener("submit",async e=>{
+ e.preventDefault();if(bikeSaving||!bikeOwner||!currentUser)return;
+ const owner=bikeOwner,user=currentUser,fields=Object.fromEntries(new FormData(e.currentTarget)),model=String(fields.model||"").trim();
+ if(model.length<2){showOrderFeedback("addBikeMessage","Indica marca y modelo.",true);return;}
+ const plate=String(fields.plate||"").trim().toUpperCase()||null,vin=String(fields.vin||"").trim().toUpperCase()||null;
+ bikeSaving=true;$("saveBike").disabled=true;
+ try{
+   const {data:prior,error:pe}=await db.from("tf_motorcycles").select("id,model,model_year,plate,vin").eq("customer_id",owner.id).limit(1000);
+   if(pe)throw pe;
+   if(prior.some(m=>m.id!==bikeDraftId&&((vin&&m.vin===vin)||(plate&&m.plate===plate)))){showOrderFeedback("addBikeMessage","Ya existe una moto con esa placa o serie en este expediente.",true);return;}
+   if(prior.some(m=>m.id!==bikeDraftId&&customerNameKey(m.model)===customerNameKey(model)&&!plate&&!vin)&&!confirm("Hay una moto del mismo modelo. ¿Confirmas que es otra motocicleta?"))return;
+   if(!prior.some(m=>m.id===bikeDraftId)){
+     const {error}=await db.from("tf_motorcycles").insert({id:bikeDraftId,customer_id:owner.id,model,model_year:fields.model_year?Number(fields.model_year):null,plate,vin});
+     if(error)throw error;
+   }
+   if(user!==currentUser)return;
+   $("addBikeDialog").close();await loadCustomerTab();if(user===currentUser)await openCustomerProfile(owner);
+ }catch{if(user===currentUser)showOrderFeedback("addBikeMessage","No pudimos confirmar el registro. Revisa el expediente antes de repetir.",true);}
+ finally{bikeSaving=false;$("saveBike").disabled=false;}
+});
+function resetManualChoice(){
+ manualChoice=null;$("manualIdentityReview").hidden=true;$("manualIdentityReview").replaceChildren();
+}
+function manualFingerprint(fields){return JSON.stringify([customerNameKey(fields.client_name),customerPhoneKey(fields.client_phone),customerNameKey(fields.motorcycle),String(fields.motorcycle_year||"")]);}
+async function resolveManualIdentity(fields){
+ if(newOrderIdentity)return {...newOrderIdentity,shared:false};
+ const fingerprint=manualFingerprint(fields);
+ if(manualChoice?.fingerprint===fingerprint&&manualChoice.ready)return manualChoice;
+ const key=customerPhoneKey(fields.client_phone);
+ const [a,b]=await Promise.all([db.from("tf_customers").select("id,full_name,phone,phone_key").eq("phone_key",key),db.from("tf_customers").select("id,full_name,phone,phone_key").limit(1000)]);
+ if(a.error||b.error)throw a.error||b.error;
+ const candidates=[...new Map([...a.data,...b.data.filter(c=>customerNameSimilar(c.full_name,fields.client_name))].map(c=>[c.id,c])).values()];
+ const old=records.filter(r=>!r.customer_id&&(customerPhoneKey(r.client_phone)===key||customerNameSimilar(r.client_name,fields.client_name)));
+ if(!candidates.length&&!old.length)return {customer_id:null,motorcycle_id:null,shared:false};
+ const holder=$("manualIdentityReview");holder.hidden=false;holder.replaceChildren();
+ const title=document.createElement("h3");title.textContent="Confirma el cliente y su moto";holder.append(title);
+ const note=document.createElement("p");note.textContent="Encontramos coincidencias. Selecciona el expediente correcto o confirma que es otra persona."+(old.length?" Hay "+old.length+" orden(es) anteriores sin expediente; se podrán vincular después.":"");holder.append(note);
+ const select=document.createElement("select");select.setAttribute("aria-label","Cliente");select.add(new Option("Seleccionar cliente",""));
+ for(const c of candidates)select.add(new Option(c.full_name+" · "+c.phone,c.id));
+ if(!candidates.some(c=>c.phone_key===key&&customerNameKey(c.full_name)===customerNameKey(fields.client_name)))select.add(new Option("Crear cliente nuevo","new"));
+ holder.append(select);
+ const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta");moto.disabled=true;holder.append(moto);
+ const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";label.append(check,document.createTextNode(" Confirmo que la selección corresponde a esta persona y motocicleta."));holder.append(label);
+ let version=0;
+ function update(){manualChoice={fingerprint,ready:!!select.value&&!!moto.value&&check.checked&&!moto.disabled,customer_id:select.value==="new"?null:select.value,motorcycle_id:moto.value==="new"?null:moto.value,shared:select.value==="new"&&check.checked};}
+ select.addEventListener("change",async()=>{
+  const v=++version;check.checked=false;moto.replaceChildren();moto.disabled=true;update();if(!select.value)return;
+  if(select.value!=="new"){
+   const {data,error}=await db.from("tf_motorcycles").select("id,model,model_year,plate").eq("customer_id",select.value).limit(1000);
+   if(v!==version||!holder.contains(moto))return;
+   if(error){showOrderFeedback("newMessage","No se pudieron consultar las motos.",true);return;}
+   moto.add(new Option("Seleccionar moto",""));for(const m of data)moto.add(new Option(m.model+(m.model_year?" · "+m.model_year:"")+(m.plate?" · "+m.plate:""),m.id));
+  }
+  moto.add(new Option("Registrar moto nueva","new"));moto.disabled=false;update();
+ });
+ moto.addEventListener("change",()=>{check.checked=false;update();});check.addEventListener("change",update);
+ holder.scrollIntoView({block:"nearest"});return null;
 }
 let creatingCustomer=false;
 function newCustomerCandidates(){
@@ -1540,13 +1607,13 @@ $("newCustomerDialog").addEventListener("cancel",e=>{if(creatingCustomer)e.preve
 $("newCustomerForm").addEventListener("submit",async e=>{
   e.preventDefault();if(creatingCustomer||!currentUser)return;
   const f=e.currentTarget,fields=Object.fromEntries(new FormData(f)),candidate=newCustomerCandidates(),user=currentUser;
-  const name=String(fields.full_name||"").trim(),model=String(fields.model||"").trim();
-  if(name.length<2||!candidate.key||(model&&model.length<2)||(!model&&fields.model_year)){showOrderFeedback("newCustomerMessage","Revisa nombre, teléfono y datos de la moto.",true);return;}
+  const name=String(fields.full_name||"").trim();
+  if(name.length<2||!candidate.key){showOrderFeedback("newCustomerMessage","Revisa nombre y teléfono.",true);return;}
   if((candidate.customers.length||candidate.orders.length)&&!$("newCustomerConfirm").checked){showOrderFeedback("newCustomerMessage","Revisa las coincidencias y confirma si es una persona distinta.",true);return;}
   creatingCustomer=true;$("saveCustomer").disabled=true;$("saveCustomer").textContent="Guardando…";
   const inputs=f.querySelectorAll("input,button");inputs.forEach(x=>x.disabled=true);
   try{
-    const {data,error}=await db.rpc("tf_register_customer",{p_name:name,p_phone:candidate.key,p_model:model||null,p_year:fields.model_year?Number(fields.model_year):null,p_shared_phone:$("newCustomerConfirm").checked});
+    const {data,error}=await db.rpc("tf_register_customer",{p_name:name,p_phone:candidate.key,p_model:null,p_year:null,p_shared_phone:$("newCustomerConfirm").checked});
     if(error||!data?.id)throw error||Error("Sin confirmación");
     if(user!==currentUser)return;
     $("newCustomerDialog").close();$("customerSearch").value="";$("customerFilter").value="";
@@ -1621,6 +1688,7 @@ async function renderCustomerDirectory(order,version){
         if(error||!data?.customer_id)throw error||Error("Sin confirmación");
         if(!active())return;
         selected={...selected,...data};records=records.map(r=>r.id===data.id?data:r);
+        if(!$("customersSection").hidden)void loadCustomerTab();
         await renderCustomerDirectory(selected,version);
         showOrderFeedback("customerDirectoryMessage","Expediente vinculado.");
       }catch(e){if(active())showOrderFeedback("customerDirectoryMessage","No se pudo vincular. Revisa los datos y vuelve a abrir la orden.",true);}
@@ -1682,7 +1750,7 @@ function renderCustomerMatches() {
       form.elements.namedItem("client_name").value=r.client_name;
       form.elements.namedItem("motorcycle").value=r.motorcycle;
       form.elements.namedItem("motorcycle_year").value=r.motorcycle_year||"";
-      holder.hidden=true;
+      holder.hidden=true;resetManualChoice();
     });
     holder.append(button);
   }
@@ -1692,7 +1760,7 @@ function renderCustomerMatches() {
 }
 $("newForm").elements.namedItem("client_phone").addEventListener("input",renderCustomerMatches);
 $("newOrder").addEventListener("click", () => {
-  newOrderIdentity=null;
+  newOrderIdentity=null;manualDraftKey=crypto.randomUUID();resetManualChoice();
   for(const name of ["client_name","client_phone","motorcycle","motorcycle_year"])$("newForm").elements.namedItem(name).readOnly=false;
   $("customerMatches").hidden=true;
   showOrderFeedback("newMessage", "");
@@ -1742,7 +1810,6 @@ $("newForm").addEventListener("submit", async (e) => {
     ...fields,
     client_phone: phone,
     source: "manual",
-    ...(newOrderIdentity||{}),
     motorcycle_year: fields.motorcycle_year
       ? Number(fields.motorcycle_year)
       : null,
@@ -1752,11 +1819,9 @@ $("newForm").addEventListener("submit", async (e) => {
   const inputs = $("newForm").querySelectorAll("input,select,textarea");
   inputs.forEach((input) => (input.disabled = true));
   try {
-    const { data, error } = await db
-      .from("tf_requests")
-      .insert(payload)
-      .select("id,folio")
-      .single();
+    const identity=await resolveManualIdentity(payload);
+    if(!identity){showOrderFeedback("newMessage","Confirma el expediente y vuelve a pulsar Guardar orden.");return;}
+    const {data,error}=await db.rpc("tf_create_linked_manual_order",{p_payload:payload,p_key:manualDraftKey,p_customer:identity.customer_id,p_motorcycle:identity.motorcycle_id,p_shared_phone:identity.shared});
     if (error || !data?.id || !data?.folio)
       throw error || Error("Sin confirmación");
     $("newDialog").close();
@@ -1779,6 +1844,7 @@ $("newForm").addEventListener("submit", async (e) => {
 });
 $("newForm").addEventListener("input", (event) => {
   event.target.removeAttribute("aria-invalid");
+  if(["client_name","client_phone","motorcycle","motorcycle_year"].includes(event.target.name))resetManualChoice();
 });
 
 const ORDER_TOUR_SEEN_KEY = "tf-orden-recorrido-v1";
