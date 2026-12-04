@@ -1256,6 +1256,7 @@ mobileCalendar.addEventListener("change", () => {
 });
 document.querySelectorAll("[data-tab]").forEach((button) =>
   button.addEventListener("click", () => {
+    const changed=button.getAttribute("aria-selected")!=="true";
     document.querySelectorAll("[data-tab]").forEach((b) => {
       b.classList.toggle("active", b === button);
       b.setAttribute("aria-selected", String(b === button));
@@ -1263,6 +1264,7 @@ document.querySelectorAll("[data-tab]").forEach((button) =>
     });
     $("workspaceViewName").textContent =
       ({orders:"Órdenes",calendar:"Calendario",customers:"Clientes"})[button.dataset.tab];
+    $("workspaceModuleHint").textContent=({orders:"Solicitudes y seguimiento de servicios.",calendar:"Agenda y citas del taller.",customers:"Directorio, motos e historial de servicios."})[button.dataset.tab];
     document.querySelector(".activity-summary").hidden =
       button.dataset.tab !== "orders";
     $("ordersSection").hidden = button.dataset.tab !== "orders";
@@ -1276,6 +1278,7 @@ document.querySelectorAll("[data-tab]").forEach((button) =>
       calendar?.updateSize();
       renderCalendar();
     }
+    if(changed&&mobileCalendar.matches)window.scrollTo({top:0,behavior:"instant"});
   }),
 );
 document.querySelectorAll('[role="tab"]').forEach((tab) =>
