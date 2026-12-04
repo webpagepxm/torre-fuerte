@@ -1455,7 +1455,7 @@ async function loadCustomerTab(){
   $("customerList").replaceChildren();$("customerProfile").hidden=true;++customerProfileVersion;
   try{
     const [c,m,o]=await Promise.all([
-      db.from("tf_customers").select("id,full_name,phone,phone_key").order("full_name").limit(1000),
+      db.from("tf_customers").select("*").order("full_name").limit(1000),
       db.from("tf_motorcycles").select("id,customer_id,model,model_year,plate").limit(1000),
       db.from("tf_requests").select("id,customer_id,folio,motorcycle,service,status").not("customer_id","is",null).order("created_at",{ascending:false}).limit(1000)
     ]);
@@ -1490,16 +1490,21 @@ function renderCustomerTab(){
 async function openCustomerProfile(c){
   const v=++customerProfileVersion,user=currentUser,holder=$("customerProfile");holder.hidden=false;holder.textContent="Cargando expediente…";
   try{
-    const [m,o]=await Promise.all([db.from("tf_motorcycles").select("id,customer_id,model,model_year,plate").eq("customer_id",c.id).limit(100),db.from("tf_requests").select("id,folio,motorcycle,service,status").eq("customer_id",c.id).order("created_at",{ascending:false}).limit(50)]);
+    const [m,o,fresh]=await Promise.all([db.from("tf_motorcycles").select("*").eq("customer_id",c.id).limit(100),db.from("tf_requests").select("id,folio,motorcycle,service,status").eq("customer_id",c.id).order("created_at",{ascending:false}).limit(50),db.from("tf_customers").select("*").eq("id",c.id).single()]);
     if(v!==customerProfileVersion||user!==currentUser||$("customersSection").hidden)return;
-    if(m.error||o.error)throw m.error||o.error;
+    if(m.error||o.error||fresh.error)throw m.error||o.error||fresh.error;
+    c=fresh.data;
     holder.replaceChildren();const title=document.createElement("h3");title.textContent=c.full_name;holder.append(title);
     textRow(holder,"Teléfono",c.phone);textRow(holder,"ID",c.id.slice(0,8).toUpperCase());
+    const labels={email:"Correo",alternate_phone:"Teléfono alternativo",locality:"Localidad",customer_type:"Tipo de cliente",referral_source:"Procedencia",notes:"Notas internas"};
+    const choices={particular:"Particular",empresa:"Empresa",repartidor:"Repartidor",renta:"Renta de motos",otro:"Otro",recomendacion:"Recomendación",google:"Google Maps",redes:"Redes sociales",web:"Página web",local:"Pasó frente al taller"};
+    for(const [key,label] of Object.entries(labels))if(c[key])textRow(holder,label,choices[c[key]]||c[key]);
+    if(!c.archived_at)holder.append(customerButton("Editar cliente",()=>openCustomerEditor(c)));
     const phone=customerPhoneKey(c.phone);if(phone){const wa=document.createElement("a");wa.className="jump-link";wa.textContent="Contactar por WhatsApp";wa.href="https://wa.me/"+(phone.length===10?"52"+phone:phone);wa.target="_blank";wa.rel="noopener noreferrer";holder.append(wa);}
     for(const other of customerTabRows.filter(x=>x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name))))textRow(holder,"Posible duplicado",other.full_name+" · "+other.phone);
     textRow(holder,"Motocicletas",String(m.data.length)+(m.data.length===100?"+":""));
     holder.append(customerButton("+ Agregar moto",()=>openAddBike(c)));
-    for(const bike of m.data){textRow(holder,"Moto",bike.model+(bike.model_year?" · "+bike.model_year:"")+(bike.plate?" · "+bike.plate:""));holder.append(customerButton("Nuevo servicio · "+bike.model,()=>startCustomerService(c,bike)));}
+    for(const bike of m.data){textRow(holder,"Moto",bike.model+(bike.model_year?" · "+bike.model_year:"")+(bike.plate?" · "+bike.plate:"")+(bike.vin?" · NIV "+bike.vin:""));holder.append(customerButton("Nuevo servicio · "+bike.model,()=>startCustomerService(c,bike)));holder.append(customerButton("Editar · "+bike.model,()=>openAddBike(c,bike)));}
     textRow(holder,"Historial",o.data.length===50?"50 órdenes recientes":o.data.length+" órdenes");
     for(const r of o.data){holder.append(customerButton(r.folio+" · "+r.service+" · "+(states[r.status]||r.status),async()=>{if(!records.some(x=>x.id===r.id)){const {data,error}=await db.from("tf_requests").select("*").eq("id",r.id).single();if(error||!data||user!==currentUser)return;records.push(data);}openOrder(r.id);}));}
     holder.scrollIntoView({block:"nearest"});
@@ -1516,9 +1521,12 @@ function startCustomerService(c,bike){
   $("customerMatches").hidden=true;
 }
 let bikeOwner=null,bikeSaving=false,bikeDraftId=null,manualDraftKey=null,manualChoice=null;
-function openAddBike(c){
- if(bikeSaving||!currentUser)return;
- bikeOwner=c;bikeDraftId=crypto.randomUUID();$("addBikeForm").reset();$("addBikeOwner").textContent=c.full_name;
+let editingBike=false;
+function openAddBike(c,bike=null){
+ if(bikeSaving||!currentUser||c.archived_at)return;
+ editingBike=!!bike;bikeOwner=c;bikeDraftId=bike?.id||crypto.randomUUID();$("addBikeForm").reset();$("addBikeOwner").textContent=c.full_name;
+ $("addBikeTitle").textContent=bike?"Editar motocicleta":"Agregar motocicleta";
+ if(bike)for(const name of ["model","model_year","plate","vin"])$("addBikeForm").elements.namedItem(name).value=bike[name]??"";
  showOrderFeedback("addBikeMessage","");$("addBikeDialog").showModal();
 }
 for(const id of ["closeAddBike","cancelAddBike"])$(id).addEventListener("click",()=>{if(!bikeSaving)$("addBikeDialog").close();});
@@ -1534,10 +1542,9 @@ $("addBikeForm").addEventListener("submit",async e=>{
    if(pe)throw pe;
    if(prior.some(m=>m.id!==bikeDraftId&&((vin&&m.vin===vin)||(plate&&m.plate===plate)))){showOrderFeedback("addBikeMessage","Ya existe una moto con esa placa o serie en este expediente.",true);return;}
    if(prior.some(m=>m.id!==bikeDraftId&&customerNameKey(m.model)===customerNameKey(model)&&!plate&&!vin)&&!confirm("Hay una moto del mismo modelo. ¿Confirmas que es otra motocicleta?"))return;
-   if(!prior.some(m=>m.id===bikeDraftId)){
-     const {error}=await db.from("tf_motorcycles").insert({id:bikeDraftId,customer_id:owner.id,model,model_year:fields.model_year?Number(fields.model_year):null,plate,vin});
-     if(error)throw error;
-   }
+   const values={model,model_year:fields.model_year?Number(fields.model_year):null,plate,vin};
+   if(editingBike){const {data,error}=await db.from("tf_motorcycles").update(values).eq("id",bikeDraftId).eq("customer_id",owner.id).is("archived_at",null).select("id").single();if(error||!data)throw error||Error("Sin confirmación");}
+   else if(!prior.some(m=>m.id===bikeDraftId)){const {error}=await db.from("tf_motorcycles").insert({id:bikeDraftId,customer_id:owner.id,...values});if(error)throw error;}
    if(user!==currentUser)return;
    $("addBikeDialog").close();await loadCustomerTab();if(user===currentUser)await openCustomerProfile(owner);
  }catch{if(user===currentUser)showOrderFeedback("addBikeMessage","No pudimos confirmar el registro. Revisa el expediente antes de repetir.",true);}
@@ -1582,10 +1589,18 @@ async function resolveManualIdentity(fields){
  moto.addEventListener("change",()=>{check.checked=false;update();});check.addEventListener("change",update);
  holder.scrollIntoView({block:"nearest"});return null;
 }
-let creatingCustomer=false;
+let creatingCustomer=false,editingCustomer=null;
+const customerFields=["full_name","phone","email","alternate_phone","locality","customer_type","referral_source","notes"];
+function openCustomerEditor(c=null){
+  if(!currentUser||creatingCustomer)return;
+  editingCustomer=c;$("newCustomerForm").reset();$("customerExtra").open=false;
+  $("newCustomerTitle").textContent=c?"Editar cliente":"Nuevo cliente";
+  if(c){for(const key of customerFields)$("newCustomerForm").elements.namedItem(key).value=c[key]??"";}
+  showOrderFeedback("newCustomerMessage","");renderNewCustomerMatches();$("newCustomerDialog").showModal();
+}
 function newCustomerCandidates(){
   const f=$("newCustomerForm").elements,key=customerPhoneKey(f.namedItem("phone").value),name=f.namedItem("full_name").value;
-  return {key,customers:customerTabRows.filter(c=>(key&&c.phone_key===key)||customerNameSimilar(c.full_name,name)),orders:records.filter(r=>!r.customer_id&&((key&&customerPhoneKey(r.client_phone)===key)||customerNameSimilar(r.client_name,name)))};
+  return {key,customers:customerTabRows.filter(c=>c.id!==editingCustomer?.id&&((key&&c.phone_key===key)||customerNameSimilar(c.full_name,name))),orders:editingCustomer?[]:records.filter(r=>!r.customer_id&&((key&&customerPhoneKey(r.client_phone)===key)||customerNameSimilar(r.client_name,name)))};
 }
 function renderNewCustomerMatches(){
   const result=newCustomerCandidates(),holder=$("newCustomerMatches");
@@ -1597,11 +1612,7 @@ function renderNewCustomerMatches(){
   for(const c of result.customers.slice(0,8))holder.append(customerButton(c.full_name,()=>{$("newCustomerDialog").close();void openCustomerProfile(c);},c.phone,"Ver cliente"));
   for(const r of result.orders.slice(0,8))holder.append(customerButton(r.client_name,()=>{$("newCustomerDialog").close();void openOrder(r.id);},r.folio+" · "+r.motorcycle,"Vincular orden"));
 }
-$("newCustomer").addEventListener("click",()=>{
-  if(!currentUser||creatingCustomer)return;
-  $("newCustomerForm").reset();showOrderFeedback("newCustomerMessage","");
-  renderNewCustomerMatches();$("newCustomerDialog").showModal();
-});
+$("newCustomer").addEventListener("click",()=>openCustomerEditor());
 for(const n of ["full_name","phone"])$("newCustomerForm").elements.namedItem(n).addEventListener("input",renderNewCustomerMatches);
 for(const id of ["closeNewCustomer","cancelNewCustomer"])$(id).addEventListener("click",()=>{if(!creatingCustomer)$("newCustomerDialog").close();});
 $("newCustomerDialog").addEventListener("cancel",e=>{if(creatingCustomer)e.preventDefault();});
@@ -1609,17 +1620,17 @@ $("newCustomerForm").addEventListener("submit",async e=>{
   e.preventDefault();if(creatingCustomer||!currentUser)return;
   const f=e.currentTarget,fields=Object.fromEntries(new FormData(f)),candidate=newCustomerCandidates(),user=currentUser;
   const name=String(fields.full_name||"").trim();
-  if(name.length<2||!candidate.key){showOrderFeedback("newCustomerMessage","Revisa nombre y teléfono.",true);return;}
+  if(name.length<2||!candidate.key||(fields.alternate_phone&&!customerPhoneKey(fields.alternate_phone))){showOrderFeedback("newCustomerMessage","Revisa nombre y teléfonos.",true);return;}
   if((candidate.customers.length||candidate.orders.length)&&!$("newCustomerConfirm").checked){showOrderFeedback("newCustomerMessage","Revisa las coincidencias y confirma si es una persona distinta.",true);return;}
   creatingCustomer=true;$("saveCustomer").disabled=true;$("saveCustomer").textContent="Guardando…";
-  const inputs=f.querySelectorAll("input,button");inputs.forEach(x=>x.disabled=true);
+  const inputs=f.querySelectorAll("input,button,select,textarea");inputs.forEach(x=>x.disabled=true);
   try{
-    const {data,error}=await db.rpc("tf_register_customer",{p_name:name,p_phone:candidate.key,p_model:null,p_year:null,p_shared_phone:$("newCustomerConfirm").checked});
+    const {data,error}=await db.rpc("tf_save_customer_profile",{p_id:editingCustomer?.id||null,p_fields:{...fields,full_name:name,phone:candidate.key,alternate_phone:fields.alternate_phone?customerPhoneKey(fields.alternate_phone):null},p_shared:$("newCustomerConfirm").checked});
     if(error||!data?.id)throw error||Error("Sin confirmación");
     if(user!==currentUser)return;
     $("newCustomerDialog").close();$("customerSearch").value="";$("customerFilter").value="";
     await loadCustomerTab();if(user===currentUser&&!$("customersSection").hidden)await openCustomerProfile(data);
-    message("Cliente registrado.");
+    message(editingCustomer?"Cliente actualizado.":"Cliente registrado.");
   }catch(err){if(user===currentUser)showOrderFeedback("newCustomerMessage",/ya existe|Teléfono existente/i.test(err?.message||"")?"Ya existe un cliente con esos datos. Cierra y actualiza el directorio antes de reintentar.":"No pudimos confirmar el registro. Revisa el directorio antes de repetir.",true);}
   finally{creatingCustomer=false;inputs.forEach(x=>x.disabled=false);$("saveCustomer").textContent="Guardar cliente";}
 });
