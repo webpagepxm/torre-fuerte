@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=web-customer-history-1"></script>
+    <script type="module" src="./app.js?v=customer-directory-link-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -652,6 +652,11 @@
       </div>
       <div class="dialogcontent">
         <div id="orderInfo" class="orderinfo"></div>
+        <section class="order-editing" aria-labelledby="customerDirectoryHeading">
+          <h3 id="customerDirectoryHeading">Expediente del cliente</h3>
+          <div id="customerDirectoryBody" aria-live="polite"></div>
+          <p id="customerDirectoryMessage" class="inline-feedback" role="status" hidden></p>
+        </section>
         <section id="bookingApproval" class="order-editing" aria-labelledby="bookingApprovalHeading" hidden>
           <h3 id="bookingApprovalHeading">Solicitud desde la web</h3>
           <p id="bookingApprovalText" role="status"></p>
