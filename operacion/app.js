@@ -1296,7 +1296,7 @@ async function checkIncomingRequests() {
     $("passwordDialog").open
   )
     return;
-  if (Date.now() - lastAutomaticRefresh < 25000) return;
+  if (Date.now() - lastAutomaticRefresh < 4000 || $("refresh").disabled) return;
   lastAutomaticRefresh = Date.now();
   automaticRefreshBusy = true;
   try {
@@ -1305,7 +1305,7 @@ async function checkIncomingRequests() {
     automaticRefreshBusy = false;
   }
 }
-window.setInterval(checkIncomingRequests, 45000);
+window.setInterval(checkIncomingRequests, 8000);
 window.addEventListener("focus", checkIncomingRequests);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) checkIncomingRequests();
