@@ -2643,7 +2643,7 @@ async function finCall(action,order,data){const {data:result,error}=await db.rpc
 function syncFinanceLineLock(){if(finState?.charge){for(const c of $("items").querySelectorAll("input,select,button"))c.disabled=true;$("addItem").disabled=true;$("saveItems").disabled=true;$("total").textContent=moneyCents(finState.charge.total_cents);$("linesState").textContent="Importe final cerrado. Los conceptos ya no se pueden modificar.";}}
 async function loadOrderFinance(id,version){
  const user=currentUser,holder=$("orderQuoteContent");
- try{const [c,q]=await Promise.all([db.from("tf_charges").select("*").eq("request_id",id).maybeSingle(),db.from("tf_quotes").select("*").eq("request_id",id).order("revision",{ascending:false}).limit(100)]);
+ try{const [c,q]=await Promise.all([db.from("tf_charges").select("*").eq("request_id",id).maybeSingle(),db.from("tf_quotes").select("*").eq("request_id",id).order("revision",{ascending:false}).limit(1000)]);
  if(user!==currentUser||version!==orderLoadVersion||!$("orderDialog").open)return false;
  if(c.error||q.error)throw c.error||q.error;finState={id,charge:c.data,quotes:q.data};renderOrderQuotes();syncFinanceLineLock();return true;
  }catch{if(user===currentUser&&version===orderLoadVersion){finState=null;$("orderQuoteStatus").textContent="No disponible";holder.replaceChildren(crmNode("p","fin-feedback is-error","No se pudo consultar la cotización."),finButton("Reintentar",()=>void loadOrderFinance(id,version)));showOrderFeedback("pdfMessage","No se pudo comprobar el importe final. Reabre la orden antes de generar la nota.",true);}return false;}
@@ -2725,10 +2725,10 @@ async function loadCommercialOrder(id){
  const user=currentUser,v=++commercialVersion,holder=$("commercialFinance");commercialState=null;commercialOrder=records.find(r=>r.id===id)||{id};
  $("financePicker").hidden=true;$("financeDetail").hidden=false;$("financeOrderHeading").textContent="Consultando orden…";holder.textContent="Consultando cobros…";
  try{
- const [r,q,c,p]=await Promise.all([db.from("tf_requests").select("id,folio,client_name,client_phone,motorcycle,service,status").eq("id",id).single(),db.from("tf_quotes").select("*").eq("request_id",id).order("revision",{ascending:false}),db.from("tf_charges").select("*").eq("request_id",id).maybeSingle(),db.from("tf_payments").select("*").eq("request_id",id).order("created_at",{ascending:false})]);
+ const [r,q,c,p]=await Promise.all([db.from("tf_requests").select("id,folio,client_name,client_phone,motorcycle,service,status").eq("id",id).single(),db.from("tf_quotes").select("id,request_id,total_cents,status,revision").eq("request_id",id).eq("status","autorizada").order("revision",{ascending:false}).limit(1),db.from("tf_charges").select("*").eq("request_id",id).maybeSingle(),fetchFinanceRows("tf_payments","*",q=>q.eq("request_id",id))]);
  if(user!==currentUser||v!==commercialVersion||!commercialVisible())return;
- if(r.error||q.error||c.error||p.error)throw r.error||q.error||c.error||p.error;
- commercialOrder=r.data;commercialState={id,quotes:q.data,charge:c.data,payments:p.data};
+ if(r.error||q.error||c.error)throw r.error||q.error||c.error;
+ commercialOrder=r.data;commercialState={id,quotes:q.data,charge:c.data,payments:p.sort((a,b)=>b.created_at.localeCompare(a.created_at))};
  const heading=$("financeOrderHeading");heading.replaceChildren(crmNode("h3","",r.data.folio+" · "+r.data.client_name),crmNode("p","crm-empty",r.data.motorcycle+" · "+r.data.service));renderOrderFinance();
  }catch(e){if(user===currentUser&&v===commercialVersion&&commercialVisible()){holder.replaceChildren(crmNode("p","fin-feedback is-error",e?.message||"No se pudo cargar la orden."),finButton("Reintentar",()=>void loadCommercialOrder(id)));}}
 }
