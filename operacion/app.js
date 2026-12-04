@@ -425,7 +425,7 @@ function renderActivity() {
   for (const record of pendingWeb) {
     const button = document.createElement("button");
     button.className = "day-order";
-    button.textContent = record.folio + " · " + record.motorcycle + " · " + formatDate(record.requested_date);
+    button.textContent = record.folio + " · " + record.motorcycle + " · " + formatDate(record.requested_date) + " · " + webCustomerHistory(record,records).label;
     button.addEventListener("click", () => openOrder(record.id));
     pendingHolder.append(button);
   }
@@ -1427,6 +1427,37 @@ function customerPhoneKey(value) {
   if (digits.length===13 && digits.startsWith("521")) return digits.slice(3);
   return digits.length>=11 && digits.length<=15 ? digits : "";
 }
+function customerNameKey(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("es").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+}
+function webCustomerHistory(record, allRecords) {
+  const phone=customerPhoneKey(record.client_phone), name=customerNameKey(record.client_name);
+  const earlier=allRecords.filter(r=>r.id!==record.id && r.status!=="cancelada" && Date.parse(r.created_at)<Date.parse(record.created_at));
+  const byPhone=phone ? earlier.filter(r=>customerPhoneKey(r.client_phone)===phone) : [];
+  const byName=name.length>=4 ? earlier.filter(r=>customerNameKey(r.client_name)===name) : [];
+  const matches=byPhone.length ? byPhone : byName;
+  const conflict=byPhone.some(r=>customerNameKey(r.client_name)!==name);
+  const completed=byPhone.filter(r=>r.status==="entregada");
+  const label=byPhone.length ? (conflict ? "Teléfono conocido · verificar nombre" : completed.length ? "Cliente recurrente probable" : "Teléfono con historial") : byName.length ? "Posible coincidencia por nombre" : "Sin coincidencias en el historial";
+  return {label,matches,conflict,byPhone,completed};
+}
+function renderWebCustomerHistory(record) {
+  const holder=$("webCustomerHistory");
+  holder.replaceChildren();
+  const result=webCustomerHistory(record,records);
+  const title=document.createElement("strong");
+  title.textContent=result.label;
+  holder.append(title);
+  const note=document.createElement("p");
+  note.textContent=result.matches.length ? result.matches.length+" orden(es) anterior(es) coincidente(s). Verifica la identidad antes de vincular datos." : "No se encontraron órdenes anteriores en la lista cargada; no confirma que sea un cliente nuevo.";
+  holder.append(note);
+  for(const r of result.matches.slice(0,5)){
+    const p=document.createElement("p");
+    p.textContent=r.folio+" · "+r.client_name+" · "+r.motorcycle+" · "+(states[r.status]||r.status);
+    holder.append(p);
+  }
+  if(result.matches.length>5){const p=document.createElement("small");p.textContent="Se muestran las 5 coincidencias más recientes.";holder.append(p);}
+}
 function renderCustomerMatches() {
   const form=$("newForm"), holder=$("customerMatches");
   holder.replaceChildren();
@@ -1726,6 +1757,7 @@ function renderBookingApproval() {
   const web = selected?.source === "web";
   $("bookingApproval").hidden = !web;
   if (!web) return;
+  renderWebCustomerHistory(selected);
   const pending = selected.status === "pendiente";
   const proposal = pending ? bookingProposalData(selected) : null;
   for (const id of ["approveBooking","proposeBooking","rejectBooking"]) $(id).hidden = !pending;
