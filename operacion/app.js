@@ -1561,20 +1561,21 @@ async function resolveManualIdentity(fields){
  const title=document.createElement("h3");title.textContent="Confirma el cliente y su moto";holder.append(title);
  const note=document.createElement("p");note.textContent="Encontramos coincidencias. Selecciona el expediente correcto o confirma que es otra persona."+(old.length?" Hay "+old.length+" orden(es) anteriores sin expediente; se podrán vincular después.":"");holder.append(note);
  const select=document.createElement("select");select.setAttribute("aria-label","Cliente");select.add(new Option("Seleccionar cliente",""));
+ const knownBikes=new Map();
  for(const c of candidates)select.add(new Option(c.full_name+" · "+c.phone,c.id));
  if(!candidates.some(c=>c.phone_key===key&&customerNameKey(c.full_name)===customerNameKey(fields.client_name)))select.add(new Option("Crear cliente nuevo","new"));
  holder.append(select);
  const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta");moto.disabled=true;holder.append(moto);
  const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";label.append(check,document.createTextNode(" Confirmo que la selección corresponde a esta persona y motocicleta."));holder.append(label);
  let version=0;
- function update(){manualChoice={fingerprint,ready:!!select.value&&!!moto.value&&check.checked&&!moto.disabled,customer_id:select.value==="new"?null:select.value,motorcycle_id:moto.value==="new"?null:moto.value,shared:select.value==="new"&&check.checked};}
+ function update(){manualChoice={fingerprint,ready:!!select.value&&!!moto.value&&check.checked&&!moto.disabled,customer_id:select.value==="new"?null:select.value,motorcycle_id:moto.value==="new"?null:moto.value,shared:select.value==="new"&&check.checked,bike:knownBikes.get(moto.value)||null};}
  select.addEventListener("change",async()=>{
   const v=++version;check.checked=false;moto.replaceChildren();moto.disabled=true;update();if(!select.value)return;
   if(select.value!=="new"){
    const {data,error}=await db.from("tf_motorcycles").select("id,model,model_year,plate").eq("customer_id",select.value).limit(1000);
    if(v!==version||!holder.contains(moto))return;
    if(error){showOrderFeedback("newMessage","No se pudieron consultar las motos.",true);return;}
-   moto.add(new Option("Seleccionar moto",""));for(const m of data)moto.add(new Option(m.model+(m.model_year?" · "+m.model_year:"")+(m.plate?" · "+m.plate:""),m.id));
+   moto.add(new Option("Seleccionar moto",""));for(const m of data){knownBikes.set(m.id,m);moto.add(new Option(m.model+(m.model_year?" · "+m.model_year:"")+(m.plate?" · "+m.plate:""),m.id));}
   }
   moto.add(new Option("Registrar moto nueva","new"));moto.disabled=false;update();
  });
@@ -1821,6 +1822,7 @@ $("newForm").addEventListener("submit", async (e) => {
   try {
     const identity=await resolveManualIdentity(payload);
     if(!identity){showOrderFeedback("newMessage","Confirma el expediente y vuelve a pulsar Guardar orden.");return;}
+    if(identity.bike){payload.motorcycle=identity.bike.model;payload.motorcycle_year=identity.bike.model_year;}
     const {data,error}=await db.rpc("tf_create_linked_manual_order",{p_payload:payload,p_key:manualDraftKey,p_customer:identity.customer_id,p_motorcycle:identity.motorcycle_id,p_shared_phone:identity.shared});
     if (error || !data?.id || !data?.folio)
       throw error || Error("Sin confirmación");
@@ -2074,6 +2076,7 @@ async function saveBookingDecision(changes, success) {
   }
 }
 $("approveBooking").addEventListener("click", () => {
+  if(selected && !selected.customer_id){showOrderFeedback("bookingActionMessage","Vincula primero el expediente del cliente y su motocicleta en el apartado superior.",true);$("customerDirectoryBody").scrollIntoView({block:"nearest"});return;}
   const proposal = bookingProposalData(selected || {});
   if (!confirm(proposal ? "¿El cliente ya aceptó la fecha propuesta por WhatsApp?" : "¿Confirmar la fecha y horario solicitados?")) return;
   const changes = {status:"confirmada"};
