@@ -20,7 +20,7 @@ const configured =
 const db = configured
   ? createClient(cfg.supabaseUrl, cfg.supabasePublishableKey)
   : null;
-let finState=null,finBusy=false,cashBusy=false,cashVersion=0;
+let finState=null,finBusy=false,cashBusy=false,cashVersion=0,commercialOrder=null,commercialState=null,commercialVersion=0,financeListLimit=30;
 let records = [],
   grid = null,
   calendar = null,
@@ -202,7 +202,8 @@ function leave() {
   calendar?.removeAllEvents();
   $("mobileOrders").replaceChildren();
   $("todayOrders").replaceChildren();
-  if(!$("customersSection").hidden){document.querySelector('[data-tab="orders"]').click();}
+  clearCommercial();finState=null;
+  if($("ordersSection").hidden){document.querySelector('[data-tab="orders"]').click();}
   $("gate").hidden = false;
   $("workspace").hidden = true;
   document.documentElement.classList.remove("ops-signed-in");
@@ -538,6 +539,7 @@ async function loadRecords() {
     recordsFailed = false;
     if(!$("customersSection").hidden) renderUnlinkedCustomerOrders();
     renderActivity();
+    if(!$("financeSection").hidden&&!commercialOrder)renderFinanceOrders();
     renderMobileOrders();
     renderGrid();
     if (calendar || !$("calendarSection").hidden) renderCalendar();
@@ -1260,14 +1262,15 @@ mobileCalendar.addEventListener("change", () => {
 document.querySelectorAll("[data-tab]").forEach((button) =>
   button.addEventListener("click", () => {
     const changed=button.getAttribute("aria-selected")!=="true";
+    if(changed&&currentUser&&(finBusy||cashBusy)&&!$("financeSection").hidden)return;
     document.querySelectorAll("[data-tab]").forEach((b) => {
       b.classList.toggle("active", b === button);
       b.setAttribute("aria-selected", String(b === button));
       b.tabIndex = b === button ? 0 : -1;
     });
     $("workspaceViewName").textContent =
-      ({orders:"Órdenes",calendar:"Calendario",customers:"Clientes"})[button.dataset.tab];
-    $("workspaceModuleHint").textContent=({orders:"Solicitudes y seguimiento de servicios.",calendar:"Agenda y citas del taller.",customers:"Directorio, motos e historial de servicios."})[button.dataset.tab];
+      ({orders:"Órdenes",calendar:"Calendario",customers:"Clientes",finance:"Caja"})[button.dataset.tab];
+    $("workspaceModuleHint").textContent=({orders:"Solicitudes y seguimiento de servicios.",calendar:"Agenda y citas del taller.",customers:"Directorio, motos e historial de servicios.",finance:"Cotizaciones, cobros y control del dinero."})[button.dataset.tab];
     document.querySelector(".activity-summary").hidden =
       button.dataset.tab !== "orders";
     $("ordersSection").hidden = button.dataset.tab !== "orders";
@@ -1275,6 +1278,9 @@ document.querySelectorAll("[data-tab]").forEach((button) =>
     syncWebPendingVisibility();
     $("calendarSection").hidden = button.dataset.tab !== "calendar";
     $("customersSection").hidden = button.dataset.tab !== "customers";
+    $("financeSection").hidden=button.dataset.tab!=="finance";
+    $("newOrder").hidden=button.dataset.tab==="finance";
+    if(button.dataset.tab==="finance"){if(changed){clearCommercial();switchFinanceView("sales");}}else if(changed)clearCommercial();
     if(button.dataset.tab==="customers") void loadCustomerTab();
     else clearCustomerTab();
     if (button.dataset.tab === "calendar") {
@@ -1314,7 +1320,7 @@ $("resetFilters").addEventListener("click", () => {
   grid?.setFilter(filterRow);
   renderMobileOrders();
 });
-$("refresh").addEventListener("click", loadRecords);
+$("refresh").addEventListener("click",async()=>{if(finBusy||cashBusy)return;await loadRecords();if(!$("financeSection").hidden){if(!$("financeCashPanel").hidden)void loadCash();else if(commercialOrder)void loadCommercialOrder(commercialOrder.id);else renderFinanceOrders();}});
 // Actualizar solicitudes nuevas sin interrumpir al mecánico.
 let lastAutomaticRefresh = Date.now();
 let automaticRefreshBusy = false;
@@ -1422,7 +1428,7 @@ document.querySelectorAll("[data-close]").forEach((b) =>
     if (
       b.dataset.close === "orderDialog" &&
       (savingLines ||
-        documentBusy || finBusy ||
+        documentBusy ||
         savingOrder ||
         (hasUnsavedOrderChanges() &&
           !confirm("Hay cambios sin guardar. ¿Cerrar y descartarlos?")))
@@ -2117,7 +2123,7 @@ async function openOrder(id) {
   showOrderFeedback("pdfMessage", "");
   showOrderFeedback("printMessage", "");
   $("orderCompletion").hidden = true;
-  finState=null;$("orderFinance").textContent="Consultando cotizaciones y cobros…";
+  finState=null;
   linesLoaded = false;
   linesDirty = false;
   savedLines = [];
@@ -2457,14 +2463,14 @@ function markLinesDirty() {
 function setLineControls(disabled) {
   document
     .querySelectorAll(
-      ".document-panel--client button:not(#orderFinance button),.document-panel--client input:not(#orderFinance input),.document-panel--client select:not(#orderFinance select)",
+      ".document-panel--client button,.document-panel--client input,.document-panel--client select",
     )
     .forEach((control) => (control.disabled = disabled));
 }
 $("orderDialog").addEventListener("cancel", (event) => {
   if (
     savingLines ||
-    documentBusy || finBusy ||
+    documentBusy ||
     savingOrder ||
     (hasUnsavedOrderChanges() &&
       !confirm("Hay cambios sin guardar. ¿Cerrar y descartarlos?"))
@@ -2635,23 +2641,54 @@ function finFeedback(parent,msg,bad=false){let p=parent.querySelector(".fin-feed
 async function finCall(action,order,data){const {data:result,error}=await db.rpc("tf_fin_command",{p_action:action,p_order:order,p_data:data});if(error)throw error;return result;}
 function syncFinanceLineLock(){if(finState?.charge){for(const c of $("items").querySelectorAll("input,select,button"))c.disabled=true;$("addItem").disabled=true;$("saveItems").disabled=true;$("linesState").textContent="Importe final cerrado. Los conceptos ya no se pueden modificar.";}}
 async function loadOrderFinance(id,version){
- const holder=$("orderFinance"),user=currentUser;
- try{
- const [q,c,p]=await Promise.all([db.from("tf_quotes").select("*").eq("request_id",id).order("revision",{ascending:false}),db.from("tf_charges").select("*").eq("request_id",id).maybeSingle(),db.from("tf_payments").select("*").eq("request_id",id).order("created_at",{ascending:false})]);
+ const user=currentUser;
+ try{const {data,error}=await db.from("tf_charges").select("*").eq("request_id",id).maybeSingle();
  if(user!==currentUser||version!==orderLoadVersion||!$("orderDialog").open)return;
- if(q.error||c.error||p.error)throw q.error||c.error||p.error;
- finState={id,quotes:q.data,charge:c.data,payments:p.data};renderOrderFinance();syncFinanceLineLock();
- }catch(e){if(user===currentUser&&version===orderLoadVersion){finState=null;holder.textContent="No se pudieron consultar las finanzas. Reabre la orden.";}}
+ if(error)throw error;finState={id,charge:data};syncFinanceLineLock();
+ }catch{if(user===currentUser&&version===orderLoadVersion){finState=null;showOrderFeedback("pdfMessage","No se pudo comprobar el importe final. Reabre la orden antes de generar la nota.",true);}}
 }
-async function runOrderFin(action,data,before=null){
- if(finBusy||!selected||!finState)return;const id=selected.id,v=orderLoadVersion,user=currentUser,holder=$("orderFinance");finBusy=true;
+function commercialVisible(){return !!currentUser&&!$("financeSection").hidden&&!$("financeSalesPanel").hidden;}
+function cashVisible(){return !!currentUser&&!$("financeSection").hidden&&!$("financeCashPanel").hidden;}
+function clearCommercial(){
+ ++commercialVersion;++cashVersion;commercialOrder=null;commercialState=null;financeListLimit=30;
+ $("financeSearch").value="";$("financeOrderList").replaceChildren();$("financeOrderHeading").replaceChildren();$("commercialFinance").replaceChildren();$("cashContent").replaceChildren();$("financeDetail").hidden=true;$("financePicker").hidden=false;
+}
+function switchFinanceView(view){
+ if(finBusy||cashBusy)return;
+ const sales=view==="sales";$("financeSalesTab").setAttribute("aria-pressed",String(sales));$("financeCashTab").setAttribute("aria-pressed",String(!sales));$("financeSalesPanel").hidden=!sales;$("financeCashPanel").hidden=sales;
+ if(sales){++cashVersion;if(commercialOrder)void loadCommercialOrder(commercialOrder.id);else renderFinanceOrders();}else{++commercialVersion;void loadCash();}
+}
+function renderFinanceOrders(){
+ if(!commercialVisible()||commercialOrder)return;
+ const term=String($("financeSearch").value||"").trim().toLocaleLowerCase("es"),holder=$("financeOrderList");holder.replaceChildren();
+ const matches=records.filter(r=>!term||[r.folio,r.client_name,r.client_phone,r.motorcycle].some(v=>String(v||"").toLocaleLowerCase("es").includes(term)));
+ $("financeListStatus").textContent=matches.length+" órdenes encontradas"+(records.length>=1000?" · últimas 1000 órdenes cargadas":"");
+ if(!matches.length)holder.append(crmNode("p","crm-empty","No hay órdenes que coincidan."));
+ for(const r of matches.slice(0,financeListLimit))holder.append(customerButton(r.folio+" · "+r.client_name,()=>void loadCommercialOrder(r.id),r.motorcycle+" · "+r.service,states[r.status]||r.status));
+ $("financeMore").hidden=matches.length<=financeListLimit;
+}
+async function loadCommercialOrder(id){
+ if(!commercialVisible())return;
+ const user=currentUser,v=++commercialVersion,holder=$("commercialFinance");commercialState=null;commercialOrder=records.find(r=>r.id===id)||{id};
+ $("financePicker").hidden=true;$("financeDetail").hidden=false;$("financeOrderHeading").textContent="Consultando orden…";holder.textContent="Consultando cotizaciones y cobros…";
+ try{
+ const [r,q,c,p,l]=await Promise.all([db.from("tf_requests").select("id,folio,client_name,client_phone,motorcycle,service,status").eq("id",id).single(),db.from("tf_quotes").select("*").eq("request_id",id).order("revision",{ascending:false}),db.from("tf_charges").select("*").eq("request_id",id).maybeSingle(),db.from("tf_payments").select("*").eq("request_id",id).order("created_at",{ascending:false}),readLines(db,id)]);
+ if(user!==currentUser||v!==commercialVersion||!commercialVisible())return;
+ if(r.error||q.error||c.error||p.error)throw r.error||q.error||c.error||p.error;
+ commercialOrder=r.data;commercialState={id,quotes:q.data,charge:c.data,payments:p.data,lines:l};
+ const heading=$("financeOrderHeading");heading.replaceChildren(crmNode("h3","",r.data.folio+" · "+r.data.client_name),crmNode("p","crm-empty",r.data.motorcycle+" · "+r.data.service));renderOrderFinance();
+ }catch(e){if(user===currentUser&&v===commercialVersion&&commercialVisible()){holder.replaceChildren(crmNode("p","fin-feedback is-error",e?.message||"No se pudo cargar la orden."),finButton("Reintentar",()=>void loadCommercialOrder(id)));}}
+}
+async function runOrderFin(action,data){
+ if(finBusy||!commercialOrder||!commercialState||!commercialVisible())return;
+ const id=commercialOrder.id,v=commercialVersion,user=currentUser,holder=$("commercialFinance");finBusy=true;
  const controls=[...holder.querySelectorAll("button,input,select")];controls.forEach(x=>x.disabled=true);
- try{if(before&&!(await before()))throw Error("Guarda el desglose de precios primero.");await finCall(action,id,data);if(user!==currentUser||v!==orderLoadVersion)return;await loadOrderFinance(id,v);if(user===currentUser&&v===orderLoadVersion)finFeedback(holder,"Guardado y verificado.");}
- catch(e){if(user===currentUser&&v===orderLoadVersion)finFeedback(holder,e?.message||"No se pudo confirmar la operación. Reabre la orden antes de repetir.",true);}
+ try{await finCall(action,id,data);if(user!==currentUser||v!==commercialVersion||!commercialVisible())return;await loadCommercialOrder(id);if(user===currentUser&&commercialVisible()&&commercialState?.id===id)finFeedback(holder,"Guardado y verificado.");}
+ catch(e){if(user===currentUser&&v===commercialVersion&&commercialVisible())finFeedback(holder,e?.message||"No se pudo confirmar. Revisa el movimiento antes de repetir.",true);}
  finally{finBusy=false;controls.forEach(x=>x.disabled=false);}
 }
 function renderOrderFinance(){
- const holder=$("orderFinance"),f=finState;if(!f)return;holder.replaceChildren(crmNode("h4","","Cotizaciones y cobros"));
+ const holder=$("commercialFinance"),f=commercialState,selected=commercialOrder;if(!f||!selected)return;holder.replaceChildren(crmNode("h4","","Cotizaciones y cobros"));
  const pending=f.quotes.find(q=>q.status==="pendiente"),approved=f.quotes.find(q=>q.status==="autorizada"),charge=f.charge;
  const paid=f.payments.filter(p=>!p.reversed_at).reduce((t,p)=>t+Number(p.amount_cents),0),due=charge?.total_cents??approved?.total_cents;
  finMetrics(holder,[["Importe "+(charge?"final":"autorizado"),due==null?"Sin importe":moneyCents(due)],["Cobrado",moneyCents(paid)],["Saldo pendiente",due==null?"—":moneyCents(Number(due)-paid)]]);
@@ -2659,9 +2696,12 @@ function renderOrderFinance(){
  if(!charge&&!canceled){
   const form=crmSection(holder,"Cotización / importe final");
   const discount=finField(form,"Descuento en MXN","number",String(Number(pending?.discount_cents??approved?.discount_cents??0)/100));let quoteKey=crypto.randomUUID();
-  form.append(crmNode("p","crm-empty","Usa los conceptos del desglose superior. Cada cotización conserva una copia de sus precios."));
-  form.append(finButton("Crear cotización",()=>{try{const d=finAmount(discount);if(!confirm("¿Guardar una nueva versión de la cotización?"))return;void runOrderFin("quote",{key:quoteKey,discount_cents:d},saveLines);}catch(e){finFeedback(holder,e.message,true);}},true));
-  if(!pending)form.append(finButton("Cerrar importe final",()=>{try{const d=finAmount(discount);if(!confirm("¿Cerrar el importe final? Ya no podrás editar sus conceptos."))return;void runOrderFin("finalize",{discount_cents:d},saveLines);}catch(e){finFeedback(holder,e.message,true);}}));
+  form.append(crmNode("p","crm-empty","Utiliza el desglose guardado en Órdenes. La cotización conserva una copia de sus precios."));
+  const breakdown=crmNode("div","finance-saved-lines");for(const line of f.lines){const row=crmNode("div","finance-line");row.append(crmNode("span","",line.description+" × "+line.quantity),crmNode("strong","",moneyCents(lineTotal(line))));breakdown.append(row);}if(!f.lines.length)breakdown.append(crmNode("p","crm-empty","No hay conceptos guardados. Agrega trabajos y refacciones en la orden antes de cotizar."));else breakdown.append(crmNode("strong","","Subtotal guardado: "+moneyCents(totalCents(f.lines))));form.append(breakdown);
+  if(f.lines.length){
+  form.append(finButton("Crear cotización",()=>{try{const d=finAmount(discount);if(!confirm("¿Guardar una nueva versión de la cotización?"))return;void runOrderFin("quote",{key:quoteKey,discount_cents:d});}catch(e){finFeedback(holder,e.message,true);}},true));
+  if(!pending)form.append(finButton("Cerrar importe final",()=>{try{const d=finAmount(discount);if(!confirm("¿Cerrar el importe final? Ya no podrás editar sus conceptos."))return;void runOrderFin("finalize",{discount_cents:d});}catch(e){finFeedback(holder,e.message,true);}}));
+  }
  }
  if(f.quotes.length){const list=crmSection(holder,"Historial de cotizaciones");for(const q of f.quotes){const card=crmNode("div","crm-bike");card.append(crmNode("strong","","Cotización v"+q.revision+" · "+moneyCents(q.total_cents)),crmNode("p","crm-empty",q.status+(q.decision_note?" · "+q.decision_note:"")));
  const phone=customerPhoneKey(selected.client_phone);if(phone){const link=crmNode("a","crm-action crm-whatsapp","Enviar por WhatsApp");const msg="TORRE FUERTE · Cotización "+selected.folio+" v"+q.revision+"\n"+q.lines.map(x=>x.description+" × "+x.quantity+" · "+moneyCents(x.total_cents)).join("\n")+"\nDescuento: "+moneyCents(q.discount_cents)+"\nTotal: "+moneyCents(q.total_cents)+"\nPor favor confirma si autorizas este presupuesto.";link.href="https://wa.me/"+(phone.length===10?"52"+phone:phone)+"?text="+encodeURIComponent(msg);link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
@@ -2670,24 +2710,22 @@ function renderOrderFinance(){
  if(!canceled&&due!=null&&Number(due)>paid){const amount=finField(payments,"Importe a cobrar (MXN)","number",String((Number(due)-paid)/100)),method=finMethod(payments),note=finField(payments,"Referencia (opcional)","text");const key=crypto.randomUUID();payments.append(finButton("Registrar pago recibido",()=>{try{const value=finAmount(amount);if(value<=0)throw Error("El pago debe ser mayor a cero.");if(confirm("¿Confirmas que recibiste "+moneyCents(value)+"?"))void runOrderFin("pay",{key,amount_cents:value,method:method.value,note:note.value});}catch(e){finFeedback(holder,e.message,true);}},true));}
  if(!f.payments.length)payments.append(crmNode("p","crm-empty","Sin pagos registrados."));
  for(const p of f.payments){const card=crmNode("div","crm-bike");card.append(crmNode("strong","",moneyCents(p.amount_cents)+" · "+p.method+(p.reversed_at?" · Revertido":"")),crmNode("p","crm-empty",new Date(p.created_at).toLocaleString("es-MX")+(p.note?" · "+p.note:"")));if(!p.reversed_at){card.append(finButton("Registrar devolución / reversión",()=>{const note=prompt("Motivo de la devolución o reversión:");if(note&&note.trim().length>=3&&confirm("¿Confirmas que se revirtió o devolvió este pago?"))void runOrderFin("reverse",{payment_id:p.id,note});}));}payments.append(card);}
- holder.append(finButton("Abrir caja y finanzas",openCashDialog));
 }
-function openCashDialog(){if(!currentUser)return;$("accountMenu").open=false;if(!$("cashDialog").open)$("cashDialog").showModal();void loadCash();}
 async function runCash(action,data){
  if(cashBusy)return;cashBusy=true;const holder=$("cashContent"),user=currentUser,controls=[...holder.querySelectorAll("button,input,select")];controls.forEach(x=>x.disabled=true);
- try{await finCall(action,null,data);if(user===currentUser&&$("cashDialog").open){await loadCash();finFeedback(holder,"Movimiento guardado.");}}
- catch(e){if(user===currentUser&&$("cashDialog").open)finFeedback(holder,e?.message||"No se pudo confirmar.",true);}
+ try{await finCall(action,null,data);if(user===currentUser&&cashVisible()){await loadCash();finFeedback(holder,"Movimiento guardado.");}}
+ catch(e){if(user===currentUser&&cashVisible())finFeedback(holder,e?.message||"No se pudo confirmar.",true);}
  finally{cashBusy=false;controls.forEach(x=>x.disabled=false);}
 }
 async function loadCash(){
  const holder=$("cashContent"),v=++cashVersion,user=currentUser;holder.textContent="Consultando caja…";
  try{
  const {data:sessions,error}=await db.from("tf_cash_sessions").select("*").order("opened_at",{ascending:false}).limit(30);if(error)throw error;
- if(v!==cashVersion||user!==currentUser||!$("cashDialog").open)return;
+ if(v!==cashVersion||user!==currentUser||!cashVisible())return;
  const session=sessions.find(x=>!x.closed_at),last=session||sessions[0];holder.replaceChildren(crmNode("h3","","Caja del taller"));
  if(!session){const sec=crmSection(holder,"Abrir caja"),amount=finField(sec,"Fondo inicial en efectivo (MXN)","number","0");sec.append(finButton("Abrir caja",()=>{try{void runCash("cash_open",{amount_cents:finAmount(amount)});}catch(e){finFeedback(holder,e.message,true);}},true));}
  if(last){
- const {data:moves,error:me}=await db.from("tf_cash_movements").select("*").eq("session_id",last.id).order("created_at",{ascending:false}).limit(1000);if(me)throw me;if(v!==cashVersion||user!==currentUser||!$("cashDialog").open)return;
+ const {data:moves,error:me}=await db.from("tf_cash_movements").select("*").eq("session_id",last.id).order("created_at",{ascending:false}).limit(1000);if(me)throw me;if(v!==cashVersion||user!==currentUser||!cashVisible())return;
  const truncated=moves.length===1000;const sum=(filter)=>moves.filter(filter).reduce((a,m)=>a+(["cobro","ingreso"].includes(m.kind)?1:-1)*Number(m.amount_cents),0),expected=Number(last.opening_cents)+sum(m=>m.method==="efectivo"),sales=sum(m=>["cobro","reversion"].includes(m.kind));
  const sec=crmSection(holder,session?"Caja abierta":"Último cierre");sec.append(crmNode("p","crm-empty",new Date(last.opened_at).toLocaleString("es-MX")));if(truncated)sec.append(crmNode("p","crm-empty","Listado limitado a 1000 movimientos; totales parciales. El cierre calcula el total completo en el servidor."));
  finMetrics(sec,[["Cobros netos",moneyCents(sales)],["Efectivo esperado",moneyCents(last.expected_cents??expected)],["Transferencias netas",moneyCents(sum(m=>m.method==="transferencia"))],["Tarjetas netas",moneyCents(sum(m=>m.method==="tarjeta"))],["Egresos",moneyCents(moves.filter(m=>m.kind==="egreso").reduce((a,m)=>a+Number(m.amount_cents),0))]]);
@@ -2698,10 +2736,11 @@ async function loadCash(){
  }
  }catch(e){if(v===cashVersion&&user===currentUser)holder.textContent="No se pudo consultar la caja. "+(e?.message||"");}
 }
-$("openCash").addEventListener("click",openCashDialog);
-$("closeCash").addEventListener("click",()=>{if(!cashBusy)$("cashDialog").close();});
-$("cashDialog").addEventListener("cancel",e=>{if(cashBusy)e.preventDefault();});
-$("cashDialog").addEventListener("close",()=>{++cashVersion;$("cashContent").replaceChildren();if($("orderDialog").open&&selected)void loadOrderFinance(selected.id,orderLoadVersion);});
+$("financeSalesTab").addEventListener("click",()=>switchFinanceView("sales"));
+$("financeCashTab").addEventListener("click",()=>switchFinanceView("cash"));
+$("financeSearch").addEventListener("input",()=>{financeListLimit=30;renderFinanceOrders();});
+$("financeMore").addEventListener("click",()=>{financeListLimit+=30;renderFinanceOrders();});
+$("financeBack").addEventListener("click",()=>{if(finBusy)return;++commercialVersion;commercialOrder=null;commercialState=null;$("financeDetail").hidden=true;$("financePicker").hidden=false;$("commercialFinance").replaceChildren();renderFinanceOrders();$("financeSearch").focus();});
 
 async function buildPdfBlob() {
   if (!selected) throw new Error("Selecciona una orden.");
