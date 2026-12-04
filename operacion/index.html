@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=pilot-comanda-1" />
+    <link rel="stylesheet" href="./style.css?v=pilot-comanda-2" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=pilot-comanda-1"></script>
+    <script type="module" src="./app.js?v=pilot-comanda-2"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -715,28 +715,30 @@
     <dialog id="orderDialog" aria-labelledby="orderTitle">
       <div class="dialoghead">
         <div>
-          <p class="dialog-kicker">Orden de servicio</p>
-          <h2 id="orderTitle">Orden</h2>
+          <p class="dialog-kicker order-dialog-kicker">Orden de servicio</p>
         </div>
         <button data-close="orderDialog" aria-label="Cerrar">
           <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
         </button>
       </div>
       <div class="dialogcontent">
-        <section id="manualTag" class="manual-tag" aria-labelledby="manualTagHeading" hidden>
-          <h3 id="manualTagHeading">Comanda manual</h3>
+        <section id="manualTag" class="manual-tag order-identity-card" aria-labelledby="orderTitle">
+          <p id="manualTagHeading" class="order-identity-label">Comanda manual</p>
           <div class="manual-tag-fields">
-            <div><span>Folio de la orden</span><strong id="manualTagFolio"></strong></div>
+            <div><span>Folio de la orden</span><h2 id="orderTitle">Orden</h2></div>
             <div><span>Nombre del cliente</span><strong id="manualTagName"></strong></div>
           </div>
-          <p>Escribe estos dos datos en la comanda de papel y colócala en la moto.</p>
+          <p id="manualTagHint">Escribe el folio y nombre en la comanda de papel y colócala en la moto.</p>
         </section>
         <div id="orderInfo" class="orderinfo"></div>
-        <section class="order-editing identity-panel" aria-labelledby="customerDirectoryHeading">
-          <h3 id="customerDirectoryHeading">Expediente del cliente</h3>
+        <details id="customerDirectoryPanel" class="order-editing identity-panel order-directory">
+          <summary id="customerDirectoryHeading">
+            <span>Expediente del cliente</span>
+            <span id="customerDirectoryStatus" class="directory-status" role="status">Consultando…</span>
+          </summary>
           <div id="customerDirectoryBody" aria-live="polite"></div>
           <p id="customerDirectoryMessage" class="inline-feedback" role="status" hidden></p>
-        </section>
+        </details>
         <section id="bookingApproval" class="order-editing" aria-labelledby="bookingApprovalHeading" hidden>
           <h3 id="bookingApprovalHeading">Solicitud desde la web</h3>
           <p id="bookingApprovalText" role="status"></p>

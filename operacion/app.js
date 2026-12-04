@@ -1767,6 +1767,7 @@ function customerNameSimilar(a,b) {
 async function renderCustomerDirectory(order,version){
   const holder=$("customerDirectoryBody"), active=()=>selected?.id===order.id && version===orderLoadVersion && $("orderDialog").open;
   holder.textContent="Consultando expediente…";
+  setDirectoryStatus(order.customer_id?"loading":"pending");
   showOrderFeedback("customerDirectoryMessage","");
   try{
     const phone=customerPhoneKey(order.client_phone);
@@ -1779,13 +1780,13 @@ async function renderCustomerDirectory(order,version){
       const {data:history,error:he}=await db.from("tf_requests").select("id,folio,motorcycle,service,status").eq("customer_id",order.customer_id).order("created_at",{ascending:false}).limit(50);
       if(ce||he)throw ce||he;
       if(!active())return;
-      holder.append(crmNode("p","identity-linked","Expediente vinculado"));
+      setDirectoryStatus("linked");
       const fields=crmNode("dl","crm-fields");crmField(fields,"Cliente",c.full_name);crmField(fields,"Teléfono",crmPhone(c.phone));crmField(fields,"ID",c.id.slice(0,8).toUpperCase());holder.append(fields);
       const details=crmNode("details","identity-history");details.append(crmNode("summary","",history.length===50?"Historial · 50 órdenes recientes":"Historial · "+history.length+(history.length===1?" orden":" órdenes")));
       for(const r of history)textRow(details,r.folio,r.motorcycle+" · "+r.service+" · "+(states[r.status]||r.status));holder.append(details);
       return;
     }
-    const candidates=await expandCrmCandidates(customers.filter(c=>(phone && c.phone_key===phone)||customerNameSimilar(c.full_name,order.client_name)));if(!active())return;
+    const candidates=await expandCrmCandidates(customers.filter(c=>(phone && c.phone_key===phone)||customerNameSimilar(c.full_name,order.client_name)));if(!active())return;setDirectoryStatus("pending");
     const note=crmNode("p","identity-notice",candidates.length?"Revisa las coincidencias antes de crear otro cliente.":"No encontramos un cliente registrado. Confirma los datos para crear su expediente.");holder.append(note);
     const summary=crmNode("dl","crm-fields identity-summary");crmField(summary,"Cliente de la orden",order.client_name);crmField(summary,"Teléfono",crmPhone(order.client_phone));crmField(summary,"Motocicleta",order.motorcycle+(order.motorcycle_year?" · "+order.motorcycle_year:""));holder.append(summary);
     const grid=crmNode("div","identity-fields");holder.append(grid);
@@ -1826,7 +1827,7 @@ async function renderCustomerDirectory(order,version){
       }catch(e){if(active())showOrderFeedback("customerDirectoryMessage","No se pudo vincular. Revisa los datos y vuelve a abrir la orden.",true);}
       finally{directoryBusy=false;if(active()){select.disabled=false;moto.disabled=false;confirm.disabled=false;update();}}
     });
-  }catch(e){if(active()){holder.textContent="Expediente no disponible. Cierra y abre de nuevo la orden.";}}
+  }catch(e){if(active()){setDirectoryStatus("error");holder.textContent="Expediente no disponible. Cierra y abre de nuevo la orden.";}}
 }
 function webCustomerHistory(record, allRecords) {
   const phone=customerPhoneKey(record.client_phone), name=customerNameKey(record.client_name);
@@ -1986,7 +1987,7 @@ const orderTourSteps = [
   {
     id: "orderInfo",
     title: "Datos de la orden",
-    text: "Aquí aparecen el folio, nombre del cliente, motocicleta, servicio y cita solicitada. Compruébalos antes de continuar.",
+    text: "El folio y nombre aparecen arriba, listos para la comanda de papel. Aquí puedes comprobar la motocicleta, teléfono, servicio y cita.",
   },
   {
     id: "orderStatus",
@@ -2085,13 +2086,19 @@ $("orderTourClose").addEventListener("click", hideOrderGuide);
 $("orderDialog").addEventListener("close", hideOrderGuide);
 
 function renderManualTag(){
-  const tag=$("manualTag");
-  const active=!!selected && !!selected.folio && !!selected.client_name &&
+  const active=!!selected?.folio && !!selected?.client_name &&
     !["entregada","cancelada"].includes(selected.status) &&
     !(selected.source==="web" && selected.status==="pendiente");
-  tag.hidden=!active;
-  $("manualTagFolio").textContent=active?selected.folio:"";
-  $("manualTagName").textContent=active?selected.client_name:"";
+  $("manualTag").classList.toggle("is-reference-only",!active);
+  $("manualTagHeading").textContent=active?"Comanda manual":"Datos de la orden";
+  $("orderTitle").textContent=selected?.folio||"Orden";
+  $("manualTagName").textContent=selected?.client_name||"—";
+  $("manualTagHint").hidden=!active;
+}
+function setDirectoryStatus(state){
+  const status=$("customerDirectoryStatus");
+  status.textContent=({linked:"Vinculado",pending:"Pendiente de vincular",loading:"Consultando…",error:"No disponible"})[state];
+  status.dataset.state=state;
 }
 
 async function openOrder(id) {
@@ -2100,8 +2107,9 @@ async function openOrder(id) {
     message("La orden ya no está disponible; actualiza el panel.", true);
     return;
   }
-  $("orderTitle").textContent = selected.folio;
   renderManualTag();
+  $("customerDirectoryPanel").open=false;
+  setDirectoryStatus(selected.customer_id?"loading":"pending");
   const container = $("orderInfo");
   container.replaceChildren();
   textRow(
@@ -2110,8 +2118,7 @@ async function openOrder(id) {
     selected.motorcycle +
       (selected.motorcycle_year ? " · " + selected.motorcycle_year : ""),
   ).className = "order-motorcycle";
-  textRow(container, "Cliente", selected.client_name);
-  textRow(container, "Teléfono", selected.client_phone);
+  textRow(container, "Teléfono", crmPhone(selected.client_phone));
   textRow(container, "Servicio solicitado", selected.service).className =
     "order-service";
   textRow(
@@ -2222,7 +2229,7 @@ async function saveBookingDecision(changes, success) {
   }
 }
 $("approveBooking").addEventListener("click", () => {
-  if(selected && !selected.customer_id){showOrderFeedback("bookingActionMessage","Vincula primero el expediente del cliente y su motocicleta en el apartado superior.",true);$("customerDirectoryBody").scrollIntoView({block:"nearest"});return;}
+  if(selected && !selected.customer_id){showOrderFeedback("bookingActionMessage","Vincula primero el expediente del cliente y su motocicleta en el apartado superior.",true);$("customerDirectoryPanel").open=true;$("customerDirectoryPanel").scrollIntoView({block:"nearest"});return;}
   const proposal = bookingProposalData(selected || {});
   if (!confirm(proposal ? "¿El cliente ya aceptó la fecha propuesta por WhatsApp?" : "¿Confirmar la fecha y horario solicitados?")) return;
   const changes = {status:"confirmada"};
