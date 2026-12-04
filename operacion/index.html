@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=new-customer-1" />
+    <link rel="stylesheet" href="./style.css?v=crm-v1-final-1" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=customer-moto-flow-1"></script>
+    <script type="module" src="./app.js?v=crm-v1-final-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -463,7 +463,7 @@
             </div>
             <div class="customer-filters">
               <label>Buscar<input id="customerSearch" type="search" placeholder="Nombre, teléfono, moto o placa"></label>
-              <label>Mostrar<select id="customerFilter"><option value="">Todos</option><option value="repeat">Recurrentes</option><option value="duplicate">Posibles duplicados</option></select></label>
+              <label>Mostrar<select id="customerFilter"><option value="">Todos</option><option value="repeat">Recurrentes</option><option value="duplicate">Posibles duplicados</option><option value="archived">Archivados</option></select></label>
             </div>
             <p id="customerListStatus" class="customer-status" role="status"></p>
             <div id="customerList" class="customer-list"></div>
@@ -588,6 +588,17 @@
           <div id="newCustomerMatches" class="full customer-list" aria-live="polite" hidden></div>
           <label id="newCustomerConfirmLabel" class="full" hidden><span><input type="checkbox" id="newCustomerConfirm"> Confirmo que es otra persona, no un cliente ya registrado.</span></label>
         </div>
+        <details id="customerExtra" class="customer-backlog">
+          <summary>Información adicional (opcional)</summary>
+          <div class="formgrid">
+            <label>Correo electrónico<input name="email" type="email" maxlength="254"></label>
+            <label>Teléfono alternativo<input name="alternate_phone" type="tel" maxlength="20"></label>
+            <label>Colonia o localidad<input name="locality" maxlength="120"></label>
+            <label>Tipo de cliente<select name="customer_type"><option value="">Sin especificar</option><option value="particular">Particular</option><option value="empresa">Empresa</option><option value="repartidor">Repartidor</option><option value="renta">Renta de motos</option><option value="otro">Otro</option></select></label>
+            <label>¿Cómo nos conoció?<select name="referral_source"><option value="">Sin especificar</option><option value="recomendacion">Recomendación</option><option value="google">Google Maps</option><option value="redes">Redes sociales</option><option value="web">Página web</option><option value="local">Pasó frente al taller</option><option value="otro">Otro</option></select></label>
+            <label class="full">Notas internas<textarea name="notes" maxlength="1000"></textarea></label>
+          </div>
+        </details>
         <p id="newCustomerMessage" class="inline-feedback" role="status" hidden></p>
         <div class="dialogactions"><button type="button" id="cancelNewCustomer">Cancelar</button><button type="submit" id="saveCustomer" class="primary">Guardar cliente</button></div>
       </form>
