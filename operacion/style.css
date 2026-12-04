@@ -2881,3 +2881,6 @@ dialog::backdrop {
 #customerExtra .formgrid { margin-top:12px; }
 .customer-profile > .customer-backlog { display:grid; gap:10px; }
 .customer-profile .customer-row-body { overflow-wrap:anywhere; }
+
+.customer-row.customer-delete { color:var(--error-ink); border-color:#eccdcd; }
+.customer-row.customer-delete:hover { background:var(--error-bg); border-color:#d9a5a5; }
