@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=mobile-tabs-1" />
+    <link rel="stylesheet" href="./style.css?v=primary-nav-1" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=mobile-tabs-1"></script>
+    <script type="module" src="./app.js?v=primary-nav-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -220,6 +220,33 @@
         </div>
       </section>
       <section id="workspace" hidden>
+        <div class="tabs" role="tablist" aria-label="Secciones del portal">
+          <button
+            class="active"
+            data-tab="orders"
+            id="ordersTab"
+            aria-controls="ordersSection"
+            role="tab"
+            aria-selected="true"
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="#icon-orders" /></svg
+            ><span class="tab-label">Órdenes</span><span id="ordersWebBadge" class="orders-web-badge" hidden></span>
+          </button>
+          <button
+            data-tab="calendar"
+            id="calendarTab"
+            aria-controls="calendarSection"
+            role="tab"
+            tabindex="-1"
+            aria-selected="false"
+          >
+            <svg class="icon" aria-hidden="true">
+              <use href="#icon-calendar" /></svg
+            ><span class="tab-label">Calendario</span>
+          </button>
+          <button data-tab="customers" id="customersTab" aria-controls="customersSection" role="tab" tabindex="-1" aria-selected="false"><svg class="icon" aria-hidden="true"><use href="#icon-customers"/></svg><span class="tab-label">Clientes</span></button>
+        </div>
         <div class="workspacehead">
           <div>
             <p class="workspace-date" id="workspaceDate">Operación diaria</p>
@@ -229,6 +256,7 @@
                 ><span class="view-context"> del taller</span></span
               >
             </h1>
+            <p id="workspaceModuleHint" class="workspace-module-hint">Solicitudes y seguimiento de servicios.</p>
           </div>
           <div class="headbuttons">
             <button
@@ -275,33 +303,6 @@
           </picture>
         </div>
         <div id="statusMessage" role="status"></div>
-        <div class="tabs" role="tablist" aria-label="Secciones del portal">
-          <button
-            class="active"
-            data-tab="orders"
-            id="ordersTab"
-            aria-controls="ordersSection"
-            role="tab"
-            aria-selected="true"
-          >
-            <svg class="icon" aria-hidden="true">
-              <use href="#icon-orders" /></svg
-            >Órdenes<span id="ordersWebBadge" class="orders-web-badge" hidden></span>
-          </button>
-          <button
-            data-tab="calendar"
-            id="calendarTab"
-            aria-controls="calendarSection"
-            role="tab"
-            tabindex="-1"
-            aria-selected="false"
-          >
-            <svg class="icon" aria-hidden="true">
-              <use href="#icon-calendar" /></svg
-            >Calendario
-          </button>
-          <button data-tab="customers" id="customersTab" aria-controls="customersSection" role="tab" tabindex="-1" aria-selected="false"><svg class="icon" aria-hidden="true"><use href="#icon-customers"/></svg>Clientes</button>
-        </div>
         <section
           class="activity-summary"
           aria-label="Filtrar órdenes por estado"
