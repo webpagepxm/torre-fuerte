@@ -417,16 +417,28 @@ $("changePasswordForm").addEventListener("submit", async (event) => {
   }
 });
 
+function syncWebPendingVisibility(){
+ const count=records.filter(r=>r.source==="web"&&r.status==="pendiente").length;
+ const isOrders=$("ordersTab").getAttribute("aria-selected")==="true";
+ $("webPendingSection").hidden=!isOrders||!count;
+ const badge=$("ordersWebBadge");badge.textContent=count>99?"99+":String(count);badge.hidden=!count;
+ $("ordersTab").setAttribute("aria-label",count?"Órdenes · "+count+" solicitudes web por aprobar":"Órdenes");
+}
 function renderActivity() {
   const pendingWeb = records.filter(r => r.source === "web" && r.status === "pendiente");
   $("webPendingCount").textContent = String(pendingWeb.length);
+  syncWebPendingVisibility();
   const pendingHolder = $("webPendingList");
   pendingHolder.replaceChildren();
   if (!pendingWeb.length) pendingHolder.textContent = "No hay solicitudes web pendientes.";
   for (const record of pendingWeb) {
     const button = document.createElement("button");
-    button.className = "day-order";
-    button.textContent = record.folio + " · " + record.motorcycle + " · " + formatDate(record.requested_date) + " · " + webCustomerHistory(record,records).label;
+    button.type="button";button.className = "web-pending-row";
+    const copy=document.createElement("span");copy.className="web-pending-copy";
+    const title=document.createElement("strong");title.textContent=record.motorcycle;
+    const meta=document.createElement("small");meta.textContent=record.folio+" · "+formatDate(record.requested_date);
+    const detail=document.createElement("small");detail.textContent=webCustomerHistory(record,records).label;
+    copy.append(title,meta,detail);const arrow=document.createElement("span");arrow.textContent="›";arrow.setAttribute("aria-hidden","true");button.append(copy,arrow);
     button.addEventListener("click", () => openOrder(record.id));
     pendingHolder.append(button);
   }
@@ -1254,6 +1266,8 @@ document.querySelectorAll("[data-tab]").forEach((button) =>
     document.querySelector(".activity-summary").hidden =
       button.dataset.tab !== "orders";
     $("ordersSection").hidden = button.dataset.tab !== "orders";
+    $("workspaceInstallGuide").hidden = button.dataset.tab !== "orders";
+    syncWebPendingVisibility();
     $("calendarSection").hidden = button.dataset.tab !== "calendar";
     $("customersSection").hidden = button.dataset.tab !== "customers";
     if(button.dataset.tab==="customers") void loadCustomerTab();
