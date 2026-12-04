@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=v2-caja-2" />
+    <link rel="stylesheet" href="./style.css?v=v2-caja-simple-3" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=v2-caja-2"></script>
+    <script type="module" src="./app.js?v=v2-caja-simple-3"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -480,10 +480,8 @@
             </details>
           </section>
           <section id="financeSection" class="panel finance-workspace" role="tabpanel" aria-labelledby="financeTab" hidden>
-            <div class="finance-intro"><h2>Gestión financiera</h2><p>Administra los importes y movimientos del taller.</p></div>
-            <nav class="finance-subnav" aria-label="Secciones de caja"><button id="financeSalesTab" type="button" aria-pressed="true">Cotizaciones y cobros</button><button id="financeCashTab" type="button" aria-pressed="false">Caja diaria</button></nav>
-            <section id="financeSalesPanel" class="finance-subpanel"><div class="finance-intro"><h3>Cotizaciones y cobros</h3><p>Selecciona una orden para administrar sus importes y pagos.</p></div><div id="financePicker"><label>Buscar orden<input id="financeSearch" type="search" placeholder="Folio, cliente, teléfono o moto"></label><p id="financeListStatus" class="customer-status" role="status"></p><div id="financeOrderList" class="customer-list"></div><button id="financeMore" type="button" hidden>Ver más órdenes</button></div><div id="financeDetail" hidden><button id="financeBack" type="button">← Volver a las órdenes</button><div id="financeOrderHeading"></div><div id="commercialFinance" class="finance-panel" aria-live="polite"></div></div></section>
-            <section id="financeCashPanel" class="finance-subpanel" hidden><div id="cashContent" class="finance-panel" aria-live="polite"></div></section>
+            <section id="financeSalesPanel" class="finance-subpanel" hidden><button id="financeCashTab" type="button" class="cash-back">← Volver a Caja</button><div class="finance-intro"><h3>Cotizaciones y cobros</h3><p>Selecciona una orden para administrar sus importes y pagos.</p></div><div id="financePicker"><label>Buscar orden<input id="financeSearch" type="search" placeholder="Folio, cliente, teléfono o moto"></label><p id="financeListStatus" class="customer-status" role="status"></p><div id="financeOrderList" class="customer-list"></div><button id="financeMore" type="button" hidden>Ver más órdenes</button></div><div id="financeDetail" hidden><button id="financeBack" type="button">← Volver a las órdenes</button><div id="financeOrderHeading"></div><div id="commercialFinance" class="finance-panel" aria-live="polite"></div></div></section>
+            <section id="financeCashPanel" class="finance-subpanel"><div id="cashContent" class="finance-panel" aria-live="polite"></div></section>
           </section>
           <section
             id="calendarSection"
