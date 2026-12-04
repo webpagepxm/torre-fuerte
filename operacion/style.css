@@ -2869,3 +2869,10 @@ dialog::backdrop {
  .customer-row-tag { padding:4px 6px; }
  .customer-profile { padding:12px; }
 }
+
+.customer-heading-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.customer-heading-actions > div { min-width:0; }
+.customer-heading-actions > button { flex:none; min-height:44px; }
+#newCustomerConfirmLabel input { width:auto; min-height:0; margin-right:6px; }
+#newCustomerMatches > p { margin:0; color:var(--muted); font-size:13px; }
+@media(max-width:480px){.customer-heading-actions { align-items:stretch; flex-direction:column; gap:12px; }}
