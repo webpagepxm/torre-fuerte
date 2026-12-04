@@ -3157,3 +3157,24 @@ dialog::backdrop {
 }
 
 .finance-panel{display:grid;gap:12px;border:1px solid #b7c8f2;border-radius:12px;background:var(--paper);padding:16px;margin:18px 0;min-width:0}.finance-panel h3,.finance-panel h4,.finance-panel p{margin:0;overflow-wrap:anywhere}.finance-panel h4{font-size:16px;font-weight:650}.finance-metrics{background:white;border:1px solid var(--line);padding:12px;border-radius:8px}.finance-panel .crm-section{gap:10px}.finance-panel .identity-field input,.finance-panel .identity-field select{width:100%;font-size:16px}.finance-panel .fin-feedback{padding:10px;background:var(--positive-bg);color:var(--positive-ink);border-radius:8px}.finance-panel .fin-feedback.is-error{background:var(--error-bg);color:var(--error-ink)}.finance-panel .crm-actions button{flex:1}.finance-panel .crm-bike{background:white}@media(max-width:760px){.finance-panel{padding:12px}}
+
+/* Caja: módulo independiente de las órdenes. */
+.workbench:has(#financeSection:not([hidden])){grid-template-columns:minmax(0,1fr)}
+.workbench:has(#financeSection:not([hidden]))>.day-agenda{display:none}
+.finance-workspace{padding:24px;min-width:0}
+.finance-intro{display:grid;gap:5px;margin:0 0 18px}
+.finance-intro h2,.finance-intro h3,.finance-intro p{margin:0}
+.finance-intro p{color:var(--muted);font-size:14px;line-height:1.5}
+.finance-subnav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:6px;background:var(--paper);border-radius:10px;margin-bottom:20px}
+.finance-subnav button{min-height:44px;font-size:14px;padding:10px;white-space:normal}
+.finance-subnav button[aria-pressed="true"]{background:var(--primary);border-color:var(--primary);color:white;background:linear-gradient(110deg,#344be6,#7521d8)}
+.finance-subpanel{display:grid;gap:10px;min-width:0}
+#financePicker,#financeDetail{display:grid;gap:12px;min-width:0}
+#financeSearch{width:100%;font-size:16px}
+#financeOrderHeading h3,#financeOrderHeading p{margin:4px 0}
+#financeBack,#financeMore{justify-self:start}
+.finance-workspace .finance-panel{margin:0;background:white}
+.finance-saved-lines{display:grid;gap:8px;border:1px solid var(--line);border-radius:8px;padding:12px}
+.finance-line{display:flex;gap:10px;justify-content:space-between;align-items:start;overflow-wrap:anywhere}
+.finance-line strong{white-space:nowrap}
+@media(max-width:760px){html.ops-signed-in #workspace>.tabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding-inline:8px}html.ops-signed-in #workspace>.tabs button{min-width:0;font-size:11px;padding-inline:2px}.finance-workspace{padding:14px}.finance-subnav{gap:4px}.finance-subnav button{font-size:12px;padding:8px 5px}}
