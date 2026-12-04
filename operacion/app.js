@@ -1514,6 +1514,47 @@ function startCustomerService(c,bike){
   for(const name of ["client_name","client_phone","motorcycle","motorcycle_year"])f.namedItem(name).readOnly=true;
   $("customerMatches").hidden=true;
 }
+let creatingCustomer=false;
+function newCustomerCandidates(){
+  const f=$("newCustomerForm").elements,key=customerPhoneKey(f.namedItem("phone").value),name=f.namedItem("full_name").value;
+  return {key,customers:customerTabRows.filter(c=>(key&&c.phone_key===key)||customerNameSimilar(c.full_name,name)),orders:records.filter(r=>!r.customer_id&&((key&&customerPhoneKey(r.client_phone)===key)||customerNameSimilar(r.client_name,name)))};
+}
+function renderNewCustomerMatches(){
+  const result=newCustomerCandidates(),holder=$("newCustomerMatches");
+  holder.replaceChildren();$("newCustomerConfirm").checked=false;
+  const count=result.customers.length+result.orders.length;
+  holder.hidden=!count;$("newCustomerConfirmLabel").hidden=!count;
+  if(!count)return;
+  const note=document.createElement("p");note.textContent="Posibles coincidencias. Abre un registro si es la misma persona.";holder.append(note);
+  for(const c of result.customers.slice(0,8))holder.append(customerButton(c.full_name,()=>{$("newCustomerDialog").close();void openCustomerProfile(c);},c.phone,"Ver cliente"));
+  for(const r of result.orders.slice(0,8))holder.append(customerButton(r.client_name,()=>{$("newCustomerDialog").close();void openOrder(r.id);},r.folio+" · "+r.motorcycle,"Vincular orden"));
+}
+$("newCustomer").addEventListener("click",()=>{
+  if(!currentUser||creatingCustomer)return;
+  $("newCustomerForm").reset();showOrderFeedback("newCustomerMessage","");
+  renderNewCustomerMatches();$("newCustomerDialog").showModal();
+});
+for(const n of ["full_name","phone"])$("newCustomerForm").elements.namedItem(n).addEventListener("input",renderNewCustomerMatches);
+for(const id of ["closeNewCustomer","cancelNewCustomer"])$(id).addEventListener("click",()=>{if(!creatingCustomer)$("newCustomerDialog").close();});
+$("newCustomerDialog").addEventListener("cancel",e=>{if(creatingCustomer)e.preventDefault();});
+$("newCustomerForm").addEventListener("submit",async e=>{
+  e.preventDefault();if(creatingCustomer||!currentUser)return;
+  const f=e.currentTarget,fields=Object.fromEntries(new FormData(f)),candidate=newCustomerCandidates(),user=currentUser;
+  const name=String(fields.full_name||"").trim(),model=String(fields.model||"").trim();
+  if(name.length<2||!candidate.key||(model&&model.length<2)||(!model&&fields.model_year)){showOrderFeedback("newCustomerMessage","Revisa nombre, teléfono y datos de la moto.",true);return;}
+  if((candidate.customers.length||candidate.orders.length)&&!$("newCustomerConfirm").checked){showOrderFeedback("newCustomerMessage","Revisa las coincidencias y confirma si es una persona distinta.",true);return;}
+  creatingCustomer=true;$("saveCustomer").disabled=true;$("saveCustomer").textContent="Guardando…";
+  const inputs=f.querySelectorAll("input,button");inputs.forEach(x=>x.disabled=true);
+  try{
+    const {data,error}=await db.rpc("tf_register_customer",{p_name:name,p_phone:candidate.key,p_model:model||null,p_year:fields.model_year?Number(fields.model_year):null,p_shared_phone:$("newCustomerConfirm").checked});
+    if(error||!data?.id)throw error||Error("Sin confirmación");
+    if(user!==currentUser)return;
+    $("newCustomerDialog").close();$("customerSearch").value="";$("customerFilter").value="";
+    await loadCustomerTab();if(user===currentUser&&!$("customersSection").hidden)await openCustomerProfile(data);
+    message("Cliente registrado.");
+  }catch(err){if(user===currentUser)showOrderFeedback("newCustomerMessage",/ya existe|Teléfono existente/i.test(err?.message||"")?"Ya existe un cliente con esos datos. Cierra y actualiza el directorio antes de reintentar.":"No pudimos confirmar el registro. Revisa el directorio antes de repetir.",true);}
+  finally{creatingCustomer=false;inputs.forEach(x=>x.disabled=false);$("saveCustomer").textContent="Guardar cliente";}
+});
 $("customerSearch").addEventListener("input",renderCustomerTab);
 $("customerFilter").addEventListener("change",renderCustomerTab);
 function customerNameSimilar(a,b) {
