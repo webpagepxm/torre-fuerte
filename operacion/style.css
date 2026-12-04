@@ -3038,3 +3038,38 @@ dialog::backdrop {
  .customer-filters { grid-template-columns:minmax(0,1fr); gap:8px; }
 }
 @media(max-width:360px){.tabs button{font-size:12px;gap:4px}.tabs .icon{width:15px;height:15px}.orders-web-badge{padding-inline:4px}}
+
+/* Barra principal: navegación diferenciada del contenido, persistente en móvil. */
+.workspace-module-hint { display:none; }
+@media(max-width:760px){
+  #workspace > .tabs {
+    position:sticky; top:72px; z-index:19; width:auto; left:auto;
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
+    padding:8px; margin:0 0 18px; background:var(--white);
+    border:1px solid #c9d4ee; border-radius:14px;
+    box-shadow:0 4px 12px #27325316;
+  }
+  #workspace > .tabs button {
+    position:relative; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:5px; min-height:62px; min-width:0;
+    padding:8px 3px; border:1px solid transparent; border-radius:9px;
+    background:var(--paper); color:var(--ink); font-size:12px;
+    font-weight:600; line-height:1.25; text-align:center;
+  }
+  #workspace > .tabs button.active {
+    background:var(--red); color:var(--white); border-color:var(--red);
+    box-shadow:none;
+  }
+  #workspace > .tabs button:not(.active):hover { background:var(--raised); }
+  #workspace > .tabs .icon { width:21px; height:21px; }
+  #workspace > .tabs .orders-web-badge {
+    position:absolute; top:5px; right:6px; min-width:17px;
+    border:1px solid #e5d7b5; line-height:1.4; padding:1px 4px;
+  }
+  #workspace > .workspacehead { gap:8px; padding-bottom:16px; }
+  #workspace .workspace-module-hint {
+    display:block; grid-column:1/-1; grid-row:3;
+    margin:0; font-size:13px; color:var(--muted); line-height:1.45;
+  }
+  #workspace .panel,#workspace #customerProfile { scroll-margin-top:166px; }
+}
