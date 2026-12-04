@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=rulo-20261111-1"></script>
+    <script type="module" src="./app.js?v=booking-approval-20261204-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -647,6 +647,14 @@
       </div>
       <div class="dialogcontent">
         <div id="orderInfo" class="orderinfo"></div>
+        <section id="bookingApproval" class="order-editing" aria-labelledby="bookingApprovalHeading" hidden>
+          <h3 id="bookingApprovalHeading">Solicitud desde la web</h3>
+          <p id="bookingApprovalText" role="status"></p>
+          <div class="save-order-actions">
+            <button type="button" id="approveBooking" class="primary">Aprobar cita</button>
+            <a id="bookingContact" class="jump-link" target="_blank" rel="noopener noreferrer">Contactar por WhatsApp</a>
+          </div>
+        </section>
         <section
           class="document-panel document-panel--moto"
           aria-labelledby="docMotoHeading"
