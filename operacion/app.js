@@ -1408,7 +1408,9 @@ document.querySelectorAll("[data-close]").forEach((b) =>
     $(b.dataset.close).close();
   }),
 );
+let pendingOrderIdempotencyKey = null;
 $("newOrder").addEventListener("click", () => {
+  pendingOrderIdempotencyKey = crypto.randomUUID();
   showOrderFeedback("newMessage", "");
   $("newForm").reset();
   $("newForm")
@@ -1456,6 +1458,7 @@ $("newForm").addEventListener("submit", async (e) => {
     ...fields,
     client_phone: phone,
     source: "manual",
+    idempotency_key: pendingOrderIdempotencyKey ||= crypto.randomUUID(),
     motorcycle_year: fields.motorcycle_year
       ? Number(fields.motorcycle_year)
       : null,
@@ -1470,12 +1473,23 @@ $("newForm").addEventListener("submit", async (e) => {
       .insert(payload)
       .select("id,folio")
       .single();
-    if (error || !data?.id || !data?.folio)
-      throw error || Error("Sin confirmación");
+    let savedOrder = data;
+    if (error || !savedOrder?.id || !savedOrder?.folio) {
+      // El servidor pudo guardar antes de perderse la respuesta: comprobar la misma operación.
+      const { data: existing, error: lookupError } = await db
+        .from("tf_requests")
+        .select("id,folio")
+        .eq("idempotency_key", payload.idempotency_key)
+        .maybeSingle();
+      if (lookupError || !existing?.id || !existing?.folio)
+        throw error || lookupError || Error("Sin confirmación");
+      savedOrder = existing;
+    }
+    pendingOrderIdempotencyKey = null;
     $("newDialog").close();
     await loadRecords();
-    message("Orden " + data.folio + " guardada.");
-    await openOrder(data.id);
+    message("Orden " + savedOrder.folio + " guardada.");
+    await openOrder(savedOrder.id);
   } catch {
     showOrderFeedback(
       "newMessage",
