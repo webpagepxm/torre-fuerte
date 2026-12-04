@@ -1506,7 +1506,7 @@ h3 {
     const settings=window.TF_CONFIG||{};
     const configured=/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(settings.supabaseUrl||'')
       &&typeof settings.supabasePublishableKey==='string'&&settings.supabasePublishableKey.length>25;
-    if(!configured){bookingFeedback.textContent='Continúa por WhatsApp para enviar tu solicitud al taller.';return;}
+    if(!configured){bookingFeedback.textContent='No se pudo conectar con el sistema de citas. Intenta nuevamente; tu cita aún no está registrada.';return null;}
     bookingBusy=true;
     const submit=booking.querySelector('[type="submit"]');submit.disabled=true;
     bookingFeedback.textContent='Enviando tu solicitud al taller…';
@@ -1527,12 +1527,15 @@ h3 {
       if(!response.ok)throw Error('Registro no confirmado');
       const saved=await response.json().catch(()=>null);
       const folio=typeof saved?.folio==='string'?saved.folio:'';
-      bookingFeedback.textContent='Solicitud recibida por el taller'+(folio?' · Folio '+folio:'')+'. Aún no es una cita confirmada: envía el mensaje en WhatsApp para acordar disponibilidad.';
+      if(!/^TF-\d+$/.test(folio))throw Error('Folio no confirmado');
+      bookingFeedback.textContent='Solicitud registrada · Folio '+folio+' · Pendiente de aprobación.';
+      return folio;
     }catch{
-      bookingFeedback.textContent='No pudimos confirmar el registro en el portal. Envía el mensaje por WhatsApp para que el taller reciba tu solicitud.';
+      bookingFeedback.textContent='No pudimos confirmar el registro. Revisa tu conexión y vuelve a pulsar Continuar en WhatsApp. No se ha confirmado tu cita.';
+      return null;
     }finally{clearTimeout(timeout);bookingBusy=false;submit.disabled=false;}
   }
-  booking?.addEventListener('submit',event=>{
+  booking?.addEventListener('submit',async event=>{
     event.preventDefault();
     if(bookingBusy||!booking.reportValidity())return;
     if(formValue(booking,'website'))return;
@@ -1573,9 +1576,11 @@ h3 {
       anio:formValue(booking,'anio'),servicio:formValue(booking,'servicio'),fecha:date,
       horario:formValue(booking,'horario'),detalle:formValue(booking,'detalle'),consent:true
     };
-    // Capturar los datos antes de cualquier espera; WhatsApp conserva el gesto del usuario.
-    registerBooking(requestData);
-    send(lines.join('\n'));
+    const folio=await registerBooking(requestData);
+    if(!folio)return;
+    lines.splice(2,0,'Folio: '+folio,'Estado: Pendiente de aprobación','');
+    // Navegación en la misma pestaña: evita el bloqueo de ventanas tras una espera asíncrona.
+    window.location.assign(wa(lines.join('\n')));
   });
   dateInput?.addEventListener('input',()=>dateInput.setCustomValidity(''));
   booking?.elements.namedItem('telefono')?.addEventListener('input',event=>event.target.setCustomValidity(''));

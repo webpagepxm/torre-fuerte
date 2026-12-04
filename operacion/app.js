@@ -417,6 +417,18 @@ $("changePasswordForm").addEventListener("submit", async (event) => {
 });
 
 function renderActivity() {
+  const pendingWeb = records.filter(r => r.source === "web" && r.status === "pendiente");
+  $("webPendingCount").textContent = String(pendingWeb.length);
+  const pendingHolder = $("webPendingList");
+  pendingHolder.replaceChildren();
+  if (!pendingWeb.length) pendingHolder.textContent = "No hay solicitudes web pendientes.";
+  for (const record of pendingWeb) {
+    const button = document.createElement("button");
+    button.className = "day-order";
+    button.textContent = record.folio + " · " + record.motorcycle + " · " + formatDate(record.requested_date);
+    button.addEventListener("click", () => openOrder(record.id));
+    pendingHolder.append(button);
+  }
   $("kpiAll").textContent = String(records.length);
   for (const [id, state] of [
     ["kpiPending", "pendiente"],
@@ -745,7 +757,7 @@ function renderMobileOrders() {
     const service = document.createElement("p");
     service.textContent = record.service;
     const open = document.createElement("button");
-    open.textContent = "Abrir";
+    open.textContent = record.source === "web" && record.status === "pendiente" ? "Revisar cita" : "Abrir";
     open.setAttribute("aria-label", "Abrir orden " + record.folio);
     open.addEventListener("click", () => openOrder(record.id));
     article.append(header, title, client, service, open);
@@ -1296,7 +1308,7 @@ async function checkIncomingRequests() {
     $("passwordDialog").open
   )
     return;
-  if (Date.now() - lastAutomaticRefresh < 25000) return;
+  if (Date.now() - lastAutomaticRefresh < 4000 || $("refresh").disabled) return;
   lastAutomaticRefresh = Date.now();
   automaticRefreshBusy = true;
   try {
@@ -1305,7 +1317,7 @@ async function checkIncomingRequests() {
     automaticRefreshBusy = false;
   }
 }
-window.setInterval(checkIncomingRequests, 45000);
+window.setInterval(checkIncomingRequests, 8000);
 window.addEventListener("focus", checkIncomingRequests);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) checkIncomingRequests();
@@ -1624,6 +1636,9 @@ async function openOrder(id) {
     textRow(container, "Observaciones", selected.details).className =
       "order-details";
   $("orderStatus").value = selected.status;
+  $("bookingProposal").hidden = true;
+  showOrderFeedback("bookingActionMessage", "");
+  renderBookingApproval();
   $("internalNotes").value = selected.internal_notes || "";
   updateOrderSaveState();
   $("items").replaceChildren();
@@ -1657,6 +1672,95 @@ async function openOrder(id) {
     showOrderFeedback("itemsMessage", saveError(error), true);
   }
 }
+// Las propuestas conservan la fecha original hasta que el cliente acepta.
+// Se almacenan como una nota estructurada en el campo existente de notas internas.
+function bookingProposalData(record) {
+  const matches = [...String(record.internal_notes || "").matchAll(/^\[TF_PROPUESTA (\d{4}-\d{2}-\d{2}) \| ([^\]\n]+)\]$/gm)];
+  const last = matches.at(-1);
+  return last ? {date:last[1],slot:last[2]} : null;
+}
+function renderBookingApproval() {
+  const web = selected?.source === "web";
+  $("bookingApproval").hidden = !web;
+  if (!web) return;
+  const pending = selected.status === "pendiente";
+  const proposal = pending ? bookingProposalData(selected) : null;
+  for (const id of ["approveBooking","proposeBooking","rejectBooking"]) $(id).hidden = !pending;
+  $("approveBooking").textContent = proposal ? "Confirmar fecha propuesta" : "Aceptar cita";
+  $("bookingApprovalText").textContent = proposal
+    ? "Esperando respuesta del cliente · Propuesta: " + formatDate(proposal.date) + " · " + proposal.slot
+    : pending ? "Solicitud web pendiente de aprobación. Verifica la disponibilidad antes de confirmar."
+    : "Estado registrado: " + (states[selected.status] || selected.status);
+  const phone = String(selected.client_phone || "").replace(/\D/g, "");
+  const destination = phone.length === 10 ? "52" + phone : phone;
+  const intro = "Hola, " + selected.client_name + ". Torre Fuerte: ";
+  const text = selected.status === "confirmada"
+    ? intro + "confirmamos tu cita " + selected.folio + " para " + formatDate(selected.requested_date) + " · " + selected.requested_slot + "."
+    : selected.status === "cancelada" ? intro + "no podremos atender tu solicitud " + selected.folio + " en esta ocasión. Gracias por contactarnos."
+    : proposal ? intro + "te proponemos " + formatDate(proposal.date) + " · " + proposal.slot + " para tu solicitud " + selected.folio + ". ¿Nos confirmas si te funciona?"
+    : intro + "te contactamos por tu solicitud " + selected.folio + " para revisar disponibilidad.";
+  $("bookingContact").href = "https://wa.me/" + destination + "?text=" + encodeURIComponent(text);
+  $("bookingContact").textContent = selected.status === "confirmada" ? "Enviar confirmación por WhatsApp" : selected.status === "cancelada" ? "Avisar rechazo por WhatsApp" : proposal ? "Enviar propuesta por WhatsApp" : "Contactar por WhatsApp";
+}
+async function saveBookingDecision(changes, success) {
+  if (!selected || selected.source !== "web" || selected.status !== "pendiente" || savingOrder) return;
+  if ($("internalNotes").value !== (selected.internal_notes || "") || $("orderStatus").value !== selected.status) {
+    showOrderFeedback("bookingActionMessage", "Guarda o descarta los cambios de estado y notas antes de continuar.", true); return;
+  }
+  savingOrder = true;
+  const ids = ["approveBooking","proposeBooking","rejectBooking","saveProposal","saveOrder","internalNotes","orderStatus","proposalDate","proposalSlot"];
+  ids.forEach(id=>$(id).disabled=true);
+  showOrderFeedback("bookingActionMessage","Guardando…");
+  try {
+    const {data,error} = await db.from("tf_requests").update(changes).eq("id",selected.id).eq("status","pendiente").eq("updated_at",selected.updated_at).select("*").single();
+    if (error || !data?.id) throw error || Error("Sin confirmación");
+    selected=data;
+    $("orderStatus").value=data.status;
+    $("internalNotes").value=data.internal_notes || "";
+    $("bookingProposal").hidden=true;
+    renderBookingApproval();
+    await loadRecords();
+    showOrderFeedback("bookingActionMessage",success);
+  } catch {
+    showOrderFeedback("bookingActionMessage","No pudimos confirmar el cambio. Cierra la orden y actualiza antes de repetir.",true);
+  } finally {
+    savingOrder=false;
+    ids.forEach(id=>$(id).disabled=false);
+    updateOrderSaveState();
+  }
+}
+$("approveBooking").addEventListener("click", () => {
+  const proposal = bookingProposalData(selected || {});
+  if (!confirm(proposal ? "¿El cliente ya aceptó la fecha propuesta por WhatsApp?" : "¿Confirmar la fecha y horario solicitados?")) return;
+  const changes = {status:"confirmada"};
+  if (proposal) {
+    changes.requested_date=proposal.date;
+    changes.requested_slot=proposal.slot;
+  }
+  saveBookingDecision(changes,"Cita confirmada. Ahora puedes avisar al cliente por WhatsApp.");
+});
+$("proposeBooking").addEventListener("click", () => {
+  if (!selected || savingOrder) return;
+  const proposal=bookingProposalData(selected);
+  $("proposalDate").min=todayLocal();
+  $("proposalDate").value=proposal?.date || selected.requested_date;
+  $("proposalSlot").value=proposal?.slot || selected.requested_slot;
+  $("bookingProposal").hidden=false;
+});
+$("saveProposal").addEventListener("click", () => {
+  const date=$("proposalDate").value,slot=$("proposalSlot").value;
+  if (!date || date<todayLocal() || new Date(date+"T12:00:00").getDay()===0) {
+    showOrderFeedback("bookingActionMessage","Selecciona una fecha válida de lunes a sábado, a partir de hoy.",true); return;
+  }
+  const notes=String(selected.internal_notes || "").replace(/^\[TF_PROPUESTA [^\n]*\]\n?/gm,"").trim();
+  const updated=(notes ? notes+"\n" : "")+"[TF_PROPUESTA "+date+" | "+slot+"]";
+  if(updated.length>2000){showOrderFeedback("bookingActionMessage","Las notas internas están llenas. Reduce su longitud antes de guardar la propuesta.",true);return;}
+  saveBookingDecision({internal_notes:updated},"Propuesta guardada. Envía el mensaje y espera la respuesta del cliente.");
+});
+$("rejectBooking").addEventListener("click", () => {
+  if (!confirm("¿Rechazar esta solicitud? La cita quedará cancelada.")) return;
+  saveBookingDecision({status:"cancelada"},"Solicitud cancelada. Puedes avisar al cliente por WhatsApp.");
+});
 function updateOrderSaveState() {
   const changed =
     selected &&
@@ -1692,6 +1796,7 @@ $("saveOrder").addEventListener("click", async () => {
   $("orderStatus").disabled = true;
   $("internalNotes").disabled = true;
   $("saveOrder").disabled = true;
+  for (const id of ["approveBooking","proposeBooking","rejectBooking","saveProposal"]) $(id).disabled = true;
   try {
     const { data, error } = await db
       .from("tf_requests")
@@ -1711,6 +1816,7 @@ $("saveOrder").addEventListener("click", async () => {
       return;
     }
     selected = data;
+    renderBookingApproval();
     await loadRecords();
     showOrderFeedback("orderMessage", "Estado y notas guardados");
     if (
@@ -1749,6 +1855,7 @@ $("saveOrder").addEventListener("click", async () => {
     $("orderStatus").disabled = false;
     $("internalNotes").disabled = false;
     $("saveOrder").disabled = false;
+    for (const id of ["approveBooking","proposeBooking","rejectBooking","saveProposal"]) $(id).disabled = false;
   }
 });
 function lineElement(line, i) {
