@@ -1278,7 +1278,7 @@ document.querySelectorAll("[data-tab]").forEach((button) =>
       calendar?.updateSize();
       renderCalendar();
     }
-    if(changed&&mobileCalendar.matches)window.scrollTo({top:0,behavior:"instant"});
+    if(changed&&mobileCalendar.matches){$("workspaceScroll").scrollTop=0;window.scrollTo({top:0,behavior:"instant"});}
   }),
 );
 document.querySelectorAll('[role="tab"]').forEach((tab) =>
