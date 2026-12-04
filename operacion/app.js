@@ -20,6 +20,7 @@ const configured =
 const db = configured
   ? createClient(cfg.supabaseUrl, cfg.supabasePublishableKey)
   : null;
+let finState=null,finBusy=false,cashBusy=false,cashVersion=0;
 let records = [],
   grid = null,
   calendar = null,
@@ -1421,7 +1422,7 @@ document.querySelectorAll("[data-close]").forEach((b) =>
     if (
       b.dataset.close === "orderDialog" &&
       (savingLines ||
-        documentBusy ||
+        documentBusy || finBusy ||
         savingOrder ||
         (hasUnsavedOrderChanges() &&
           !confirm("Hay cambios sin guardar. ¿Cerrar y descartarlos?")))
@@ -2116,6 +2117,7 @@ async function openOrder(id) {
   showOrderFeedback("pdfMessage", "");
   showOrderFeedback("printMessage", "");
   $("orderCompletion").hidden = true;
+  finState=null;$("orderFinance").textContent="Consultando cotizaciones y cobros…";
   linesLoaded = false;
   linesDirty = false;
   savedLines = [];
@@ -2127,6 +2129,7 @@ async function openOrder(id) {
   $("orderDialog").showModal();
   $("orderDialog").scrollTop = 0;
   void renderCustomerDirectory(selected,version);
+  void loadOrderFinance(id,version);
   try {
     const data = await readLines(db, id);
     if (version !== orderLoadVersion || !$("orderDialog").open) return;
@@ -2134,7 +2137,7 @@ async function openOrder(id) {
     savedLines = structuredClone(data);
     linesLoaded = true;
     renderLines();
-    setLineControls(false);
+    setLineControls(false);syncFinanceLineLock();
   } catch (error) {
     if (version !== orderLoadVersion) return;
     $("linesState").textContent =
@@ -2432,7 +2435,7 @@ function updateTotal() {
   $("total").classList.toggle("is-incomplete", !Number.isFinite(total));
 }
 $("addItem").addEventListener("click", () => {
-  if (!linesLoaded || savingLines) return;
+  if (!linesLoaded || savingLines || finState?.charge) return;
   markLinesDirty();
   serviceLines.push({
     kind: "mano_obra",
@@ -2454,14 +2457,14 @@ function markLinesDirty() {
 function setLineControls(disabled) {
   document
     .querySelectorAll(
-      ".document-panel--client button,.document-panel--client input,.document-panel--client select",
+      ".document-panel--client button:not(#orderFinance button),.document-panel--client input:not(#orderFinance input),.document-panel--client select:not(#orderFinance select)",
     )
     .forEach((control) => (control.disabled = disabled));
 }
 $("orderDialog").addEventListener("cancel", (event) => {
   if (
     savingLines ||
-    documentBusy ||
+    documentBusy || finBusy ||
     savingOrder ||
     (hasUnsavedOrderChanges() &&
       !confirm("Hay cambios sin guardar. ¿Cerrar y descartarlos?"))
@@ -2469,7 +2472,7 @@ $("orderDialog").addEventListener("cancel", (event) => {
     event.preventDefault();
 });
 async function saveLines() {
-  if (!selected || !linesLoaded || savingLines) return false;
+  if (!selected || !linesLoaded || savingLines || finState?.charge) return false;
   if (!serviceLines.length && !savedLines.length) {
     showOrderFeedback(
       "itemsMessage",
@@ -2529,7 +2532,7 @@ async function saveLines() {
     return false;
   } finally {
     savingLines = false;
-    setLineControls(!linesLoaded);
+    setLineControls(!linesLoaded);syncFinanceLineLock();
     $("saveItems").textContent = "Guardar desglose de precios";
   }
 }
@@ -2621,15 +2624,97 @@ async function ensurePdfLibrary() {
   }
   await pdfLibrary;
 }
+
+function moneyCents(n){return currency(Number(n)/100);}
+function finButton(label,fn,primary=false){const b=crmNode("button",primary?"primary":"",label);b.type="button";b.addEventListener("click",fn);return b;}
+function finField(parent,label,type="number",value=""){const input=crmNode("input");input.type=type;input.value=value;if(type==="number"){input.min="0";input.step=".01";input.inputMode="decimal";}else input.maxLength=300;crmIdentityField(parent,label,input);return input;}
+function finMethod(parent){const el=crmNode("select");for(const [v,t] of [["efectivo","Efectivo"],["transferencia","Transferencia"],["tarjeta","Tarjeta"]])el.add(new Option(t,v));crmIdentityField(parent,"Método de pago",el);return el;}
+function finAmount(input){const v=Number(input.value);if(!input.value.trim()||!Number.isFinite(v)||v<0||v>1000000000||Math.abs(v*100-Math.round(v*100))>.00001)throw Error("Indica un importe válido con hasta dos decimales.");return Math.round(v*100);}
+function finMetrics(parent,values){const dl=crmNode("dl","crm-fields finance-metrics");for(const [label,val] of values)crmField(dl,label,val);parent.append(dl);}
+function finFeedback(parent,msg,bad=false){let p=parent.querySelector(".fin-feedback");if(!p){p=crmNode("p","fin-feedback");parent.prepend(p);}p.textContent=msg;p.classList.toggle("is-error",bad);}
+async function finCall(action,order,data){const {data:result,error}=await db.rpc("tf_fin_command",{p_action:action,p_order:order,p_data:data});if(error)throw error;return result;}
+function syncFinanceLineLock(){if(finState?.charge){for(const c of $("items").querySelectorAll("input,select,button"))c.disabled=true;$("addItem").disabled=true;$("saveItems").disabled=true;$("linesState").textContent="Importe final cerrado. Los conceptos ya no se pueden modificar.";}}
+async function loadOrderFinance(id,version){
+ const holder=$("orderFinance"),user=currentUser;
+ try{
+ const [q,c,p]=await Promise.all([db.from("tf_quotes").select("*").eq("request_id",id).order("revision",{ascending:false}),db.from("tf_charges").select("*").eq("request_id",id).maybeSingle(),db.from("tf_payments").select("*").eq("request_id",id).order("created_at",{ascending:false})]);
+ if(user!==currentUser||version!==orderLoadVersion||!$("orderDialog").open)return;
+ if(q.error||c.error||p.error)throw q.error||c.error||p.error;
+ finState={id,quotes:q.data,charge:c.data,payments:p.data};renderOrderFinance();syncFinanceLineLock();
+ }catch(e){if(user===currentUser&&version===orderLoadVersion){finState=null;holder.textContent="No se pudieron consultar las finanzas. Reabre la orden.";}}
+}
+async function runOrderFin(action,data,before=null){
+ if(finBusy||!selected||!finState)return;const id=selected.id,v=orderLoadVersion,user=currentUser,holder=$("orderFinance");finBusy=true;
+ const controls=[...holder.querySelectorAll("button,input,select")];controls.forEach(x=>x.disabled=true);
+ try{if(before&&!(await before()))throw Error("Guarda el desglose de precios primero.");await finCall(action,id,data);if(user!==currentUser||v!==orderLoadVersion)return;await loadOrderFinance(id,v);if(user===currentUser&&v===orderLoadVersion)finFeedback(holder,"Guardado y verificado.");}
+ catch(e){if(user===currentUser&&v===orderLoadVersion)finFeedback(holder,e?.message||"No se pudo confirmar la operación. Reabre la orden antes de repetir.",true);}
+ finally{finBusy=false;controls.forEach(x=>x.disabled=false);}
+}
+function renderOrderFinance(){
+ const holder=$("orderFinance"),f=finState;if(!f)return;holder.replaceChildren(crmNode("h4","","Cotizaciones y cobros"));
+ const pending=f.quotes.find(q=>q.status==="pendiente"),approved=f.quotes.find(q=>q.status==="autorizada"),charge=f.charge;
+ const paid=f.payments.filter(p=>!p.reversed_at).reduce((t,p)=>t+Number(p.amount_cents),0),due=charge?.total_cents??approved?.total_cents;
+ finMetrics(holder,[["Importe "+(charge?"final":"autorizado"),due==null?"Sin importe":moneyCents(due)],["Cobrado",moneyCents(paid)],["Saldo pendiente",due==null?"—":moneyCents(Number(due)-paid)]]);
+ const canceled=selected?.status==="cancelada";
+ if(!charge&&!canceled){
+  const form=crmSection(holder,"Cotización / importe final");
+  const discount=finField(form,"Descuento en MXN","number",String(Number(pending?.discount_cents??approved?.discount_cents??0)/100));let quoteKey=crypto.randomUUID();
+  form.append(crmNode("p","crm-empty","Usa los conceptos del desglose superior. Cada cotización conserva una copia de sus precios."));
+  form.append(finButton("Crear cotización",()=>{try{const d=finAmount(discount);if(!confirm("¿Guardar una nueva versión de la cotización?"))return;void runOrderFin("quote",{key:quoteKey,discount_cents:d},saveLines);}catch(e){finFeedback(holder,e.message,true);}},true));
+  if(!pending)form.append(finButton("Cerrar importe final",()=>{try{const d=finAmount(discount);if(!confirm("¿Cerrar el importe final? Ya no podrás editar sus conceptos."))return;void runOrderFin("finalize",{discount_cents:d},saveLines);}catch(e){finFeedback(holder,e.message,true);}}));
+ }
+ if(f.quotes.length){const list=crmSection(holder,"Historial de cotizaciones");for(const q of f.quotes){const card=crmNode("div","crm-bike");card.append(crmNode("strong","","Cotización v"+q.revision+" · "+moneyCents(q.total_cents)),crmNode("p","crm-empty",q.status+(q.decision_note?" · "+q.decision_note:"")));
+ const phone=customerPhoneKey(selected.client_phone);if(phone){const link=crmNode("a","crm-action crm-whatsapp","Enviar por WhatsApp");const msg="TORRE FUERTE · Cotización "+selected.folio+" v"+q.revision+"\n"+q.lines.map(x=>x.description+" × "+x.quantity+" · "+moneyCents(x.total_cents)).join("\n")+"\nDescuento: "+moneyCents(q.discount_cents)+"\nTotal: "+moneyCents(q.total_cents)+"\nPor favor confirma si autorizas este presupuesto.";link.href="https://wa.me/"+(phone.length===10?"52"+phone:phone)+"?text="+encodeURIComponent(msg);link.target="_blank";link.rel="noopener noreferrer";card.append(link);}
+ if(q.status==="pendiente"&&!charge&&!canceled){const note=finField(card,"Confirmación del cliente (WhatsApp, verbal, etc.)","text");const bar=crmNode("div","crm-actions");for(const [action,label] of [["approve","Registrar autorización"],["reject","Registrar rechazo"]])bar.append(finButton(label,()=>{if(note.value.trim().length<3){finFeedback(holder,"Indica cómo respondió el cliente.",true);return;}if(confirm("¿Confirmas la respuesta del cliente?"))void runOrderFin(action,{quote_id:q.id,note:note.value.trim()});},action==="approve"));card.append(bar);}list.append(card);}}
+ const payments=crmSection(holder,"Pagos y anticipos");
+ if(!canceled&&due!=null&&Number(due)>paid){const amount=finField(payments,"Importe a cobrar (MXN)","number",String((Number(due)-paid)/100)),method=finMethod(payments),note=finField(payments,"Referencia (opcional)","text");const key=crypto.randomUUID();payments.append(finButton("Registrar pago recibido",()=>{try{const value=finAmount(amount);if(value<=0)throw Error("El pago debe ser mayor a cero.");if(confirm("¿Confirmas que recibiste "+moneyCents(value)+"?"))void runOrderFin("pay",{key,amount_cents:value,method:method.value,note:note.value});}catch(e){finFeedback(holder,e.message,true);}},true));}
+ if(!f.payments.length)payments.append(crmNode("p","crm-empty","Sin pagos registrados."));
+ for(const p of f.payments){const card=crmNode("div","crm-bike");card.append(crmNode("strong","",moneyCents(p.amount_cents)+" · "+p.method+(p.reversed_at?" · Revertido":"")),crmNode("p","crm-empty",new Date(p.created_at).toLocaleString("es-MX")+(p.note?" · "+p.note:"")));if(!p.reversed_at){card.append(finButton("Registrar devolución / reversión",()=>{const note=prompt("Motivo de la devolución o reversión:");if(note&&note.trim().length>=3&&confirm("¿Confirmas que se revirtió o devolvió este pago?"))void runOrderFin("reverse",{payment_id:p.id,note});}));}payments.append(card);}
+ holder.append(finButton("Abrir caja y finanzas",openCashDialog));
+}
+function openCashDialog(){if(!currentUser)return;$("accountMenu").open=false;if(!$("cashDialog").open)$("cashDialog").showModal();void loadCash();}
+async function runCash(action,data){
+ if(cashBusy)return;cashBusy=true;const holder=$("cashContent"),user=currentUser,controls=[...holder.querySelectorAll("button,input,select")];controls.forEach(x=>x.disabled=true);
+ try{await finCall(action,null,data);if(user===currentUser&&$("cashDialog").open){await loadCash();finFeedback(holder,"Movimiento guardado.");}}
+ catch(e){if(user===currentUser&&$("cashDialog").open)finFeedback(holder,e?.message||"No se pudo confirmar.",true);}
+ finally{cashBusy=false;controls.forEach(x=>x.disabled=false);}
+}
+async function loadCash(){
+ const holder=$("cashContent"),v=++cashVersion,user=currentUser;holder.textContent="Consultando caja…";
+ try{
+ const {data:sessions,error}=await db.from("tf_cash_sessions").select("*").order("opened_at",{ascending:false}).limit(30);if(error)throw error;
+ if(v!==cashVersion||user!==currentUser||!$("cashDialog").open)return;
+ const session=sessions.find(x=>!x.closed_at),last=session||sessions[0];holder.replaceChildren(crmNode("h3","","Caja del taller"));
+ if(!session){const sec=crmSection(holder,"Abrir caja"),amount=finField(sec,"Fondo inicial en efectivo (MXN)","number","0");sec.append(finButton("Abrir caja",()=>{try{void runCash("cash_open",{amount_cents:finAmount(amount)});}catch(e){finFeedback(holder,e.message,true);}},true));}
+ if(last){
+ const {data:moves,error:me}=await db.from("tf_cash_movements").select("*").eq("session_id",last.id).order("created_at",{ascending:false}).limit(1000);if(me)throw me;if(v!==cashVersion||user!==currentUser||!$("cashDialog").open)return;
+ const truncated=moves.length===1000;const sum=(filter)=>moves.filter(filter).reduce((a,m)=>a+(["cobro","ingreso"].includes(m.kind)?1:-1)*Number(m.amount_cents),0),expected=Number(last.opening_cents)+sum(m=>m.method==="efectivo"),sales=sum(m=>["cobro","reversion"].includes(m.kind));
+ const sec=crmSection(holder,session?"Caja abierta":"Último cierre");sec.append(crmNode("p","crm-empty",new Date(last.opened_at).toLocaleString("es-MX")));if(truncated)sec.append(crmNode("p","crm-empty","Listado limitado a 1000 movimientos; totales parciales. El cierre calcula el total completo en el servidor."));
+ finMetrics(sec,[["Cobros netos",moneyCents(sales)],["Efectivo esperado",moneyCents(last.expected_cents??expected)],["Transferencias netas",moneyCents(sum(m=>m.method==="transferencia"))],["Tarjetas netas",moneyCents(sum(m=>m.method==="tarjeta"))],["Egresos",moneyCents(moves.filter(m=>m.kind==="egreso").reduce((a,m)=>a+Number(m.amount_cents),0))]]);
+ if(session){const mov=crmSection(holder,"Ingresos y egresos"),amount=finField(mov,"Importe (MXN)"),method=finMethod(mov),note=finField(mov,"Concepto","text");const key=crypto.randomUUID();for(const [action,label] of [["cash_expense","Registrar egreso"],["cash_income","Registrar otro ingreso"]])mov.append(finButton(label,()=>{try{const cents=finAmount(amount);if(cents<=0||note.value.trim().length<2)throw Error("Completa importe y concepto.");if(confirm("¿Registrar "+label.toLowerCase().replace("registrar ","")+" de "+moneyCents(cents)+"?"))void runCash(action,{session_id:session.id,key,amount_cents:cents,method:method.value,note:note.value});}catch(e){finFeedback(holder,e.message,true);}}));
+ const close=crmSection(holder,"Cierre de caja"),count=finField(close,"Efectivo contado (MXN)","number",truncated?"":String(expected/100)),reason=finField(close,"Observaciones","text");close.append(finButton("Cerrar caja",()=>{try{const value=finAmount(count);if(confirm("¿Cerrar caja con efectivo contado de "+moneyCents(value)+"?"))void runCash("cash_close",{session_id:session.id,amount_cents:value,note:reason.value});}catch(e){finFeedback(holder,e.message,true);}},true));}
+ else if(last.counted_cents!=null)finMetrics(sec,[["Efectivo contado",moneyCents(last.counted_cents)],["Diferencia",moneyCents(Number(last.counted_cents)-Number(last.expected_cents))]]);
+ const list=crmSection(holder,"Movimientos recientes");for(const m of moves.slice(0,50)){const card=crmNode("div","crm-bike");card.append(crmNode("strong","",m.kind+" · "+moneyCents(m.amount_cents)),crmNode("p","crm-empty",m.method+" · "+(m.note||"Sin referencia")+" · "+new Date(m.created_at).toLocaleString("es-MX")));list.append(card);}
+ }
+ }catch(e){if(v===cashVersion&&user===currentUser)holder.textContent="No se pudo consultar la caja. "+(e?.message||"");}
+}
+$("openCash").addEventListener("click",openCashDialog);
+$("closeCash").addEventListener("click",()=>{if(!cashBusy)$("cashDialog").close();});
+$("cashDialog").addEventListener("cancel",e=>{if(cashBusy)e.preventDefault();});
+$("cashDialog").addEventListener("close",()=>{++cashVersion;$("cashContent").replaceChildren();if($("orderDialog").open&&selected)void loadOrderFinance(selected.id,orderLoadVersion);});
+
 async function buildPdfBlob() {
   if (!selected) throw new Error("Selecciona una orden.");
   await ensurePdfLibrary();
-  const ok = await saveLines();
+  if(!finState||finState.id!==selected.id)throw Error("No se pudo verificar el importe financiero. Reabre la orden.");
+  const charge=finState.charge;
+  const ok = charge ? true : await saveLines();
   if (!ok)
     throw new Error(
       "No se pudo verificar el desglose. Revisa el mensaje de guardado.",
     );
-  if (!serviceLines.length)
+  const pdfLines=charge?charge.lines:serviceLines;
+  if (!pdfLines.length)
     throw Error("La nota necesita al menos un concepto.");
   const body = [
     [
@@ -2639,7 +2724,7 @@ async function buildPdfBlob() {
       { text: "P. unit.", bold: true, alignment: "right" },
       { text: "Subtotal", bold: true, alignment: "right" },
     ],
-    ...serviceLines.map((item) => [
+    ...pdfLines.map((item) => [
       item.description,
       item.kind === "refaccion" ? "Refacción" : "Mano de obra",
       { text: String(item.quantity), alignment: "right" },
@@ -2650,7 +2735,7 @@ async function buildPdfBlob() {
       },
     ]),
   ];
-  const total = totalCents(serviceLines) / 100;
+  const total = charge?Number(charge.total_cents)/100:totalCents(pdfLines)/100;
   const doc = {
     pageSize: "A4",
     pageMargins: [36, 46, 36, 45],
@@ -2703,7 +2788,7 @@ async function buildPdfBlob() {
         },
       },
       {
-        text: "TOTAL: " + currency(total),
+        text: (charge&&Number(charge.discount_cents)>0?"Descuento: "+currency(Number(charge.discount_cents)/100)+"\n":"")+"TOTAL: " + currency(total),
         alignment: "right",
         bold: true,
         fontSize: 16,
