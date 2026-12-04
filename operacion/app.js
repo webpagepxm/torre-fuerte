@@ -2457,7 +2457,7 @@ function markLinesDirty() {
 function setLineControls(disabled) {
   document
     .querySelectorAll(
-      ".document-panel--client button,.document-panel--client input,.document-panel--client select",
+      ".document-panel--client button:not(#orderFinance button),.document-panel--client input:not(#orderFinance input),.document-panel--client select:not(#orderFinance select)",
     )
     .forEach((control) => (control.disabled = disabled));
 }
