@@ -1819,7 +1819,7 @@ async function renderCustomerDirectory(order,version){
         const {data,error}=await db.rpc("tf_link_customer_order",{p_order:order.id,p_customer:select.value==="new"?null:select.value,p_motorcycle:moto.value==="new"?null:moto.value,p_new_customer:select.value==="new",p_new_motorcycle:moto.value==="new",p_confirm_shared_phone:confirm.checked});
         if(error||!data?.customer_id)throw error||Error("Sin confirmación");
         if(!active())return;
-        selected={...selected,...data};records=records.map(r=>r.id===data.id?data:r);
+        selected={...selected,...data};records=records.map(r=>r.id===data.id?data:r);renderManualTag();
         if(!$("customersSection").hidden)void loadCustomerTab();
         await renderCustomerDirectory(selected,version);
         showOrderFeedback("customerDirectoryMessage","Expediente vinculado.");
@@ -2084,6 +2084,16 @@ $("orderTourPrev").addEventListener("click", () => {
 $("orderTourClose").addEventListener("click", hideOrderGuide);
 $("orderDialog").addEventListener("close", hideOrderGuide);
 
+function renderManualTag(){
+  const tag=$("manualTag");
+  const active=!!selected && !!selected.folio && !!selected.client_name &&
+    !["entregada","cancelada"].includes(selected.status) &&
+    !(selected.source==="web" && selected.status==="pendiente");
+  tag.hidden=!active;
+  $("manualTagFolio").textContent=active?selected.folio:"";
+  $("manualTagName").textContent=active?selected.client_name:"";
+}
+
 async function openOrder(id) {
   selected = records.find((record) => record.id === id);
   if (!selected) {
@@ -2091,6 +2101,7 @@ async function openOrder(id) {
     return;
   }
   $("orderTitle").textContent = selected.folio;
+  renderManualTag();
   const container = $("orderInfo");
   container.replaceChildren();
   textRow(
@@ -2195,6 +2206,7 @@ async function saveBookingDecision(changes, success) {
     const {data,error} = await db.from("tf_requests").update(changes).eq("id",selected.id).eq("status","pendiente").eq("updated_at",selected.updated_at).select("*").single();
     if (error || !data?.id) throw error || Error("Sin confirmación");
     selected=data;
+    renderManualTag();
     $("orderStatus").value=data.status;
     $("internalNotes").value=data.internal_notes || "";
     $("bookingProposal").hidden=true;
@@ -2297,6 +2309,7 @@ $("saveOrder").addEventListener("click", async () => {
       return;
     }
     selected = data;
+    renderManualTag();
     renderBookingApproval();
     if(finState)renderOrderQuotes();
     await loadRecords();
