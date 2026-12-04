@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=customers-ui-2" />
+    <link rel="stylesheet" href="./style.css?v=new-customer-1" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=customers-ui-2"></script>
+    <script type="module" src="./app.js?v=new-customer-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -455,7 +455,7 @@
             </div>
           </section>
           <section id="customersSection" class="panel customers-panel" role="tabpanel" aria-labelledby="customersTab" hidden>
-            <header class="customers-heading"><h2>Directorio de clientes</h2><p>Consulta tus clientes, motos e historial de servicios.</p></header>
+            <header class="customers-heading customer-heading-actions"><div><h2>Directorio de clientes</h2><p>Consulta tus clientes, motos e historial de servicios.</p></div><button type="button" class="primary" id="newCustomer">+ Nuevo cliente</button></header>
             <div class="customer-metrics">
               <div><span>Registrados</span><strong id="customerTotal">—</strong></div>
               <div><span>Recurrentes</span><strong id="customerRepeat">—</strong></div>
@@ -578,6 +578,22 @@
       </section>
     </main>
 
+    <dialog id="newCustomerDialog" aria-labelledby="newCustomerTitle">
+      <div class="dialoghead"><h2 id="newCustomerTitle">Nuevo cliente</h2><button type="button" id="closeNewCustomer" aria-label="Cerrar"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button></div>
+      <form id="newCustomerForm">
+        <p class="form-intro">Registra al cliente sin crear una orden de servicio.</p>
+        <div class="formgrid">
+          <label>Nombre completo<input name="full_name" autocomplete="name" minlength="2" maxlength="100" required></label>
+          <label>Teléfono / WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required></label>
+          <div id="newCustomerMatches" class="full customer-list" aria-live="polite" hidden></div>
+          <label>Motocicleta (opcional)<input name="model" maxlength="100" placeholder="Marca y modelo"></label>
+          <label>Año (opcional)<input name="model_year" type="number" min="1950" max="2100"></label>
+          <label id="newCustomerConfirmLabel" class="full" hidden><span><input type="checkbox" id="newCustomerConfirm"> Confirmo que es otra persona, no un cliente ya registrado.</span></label>
+        </div>
+        <p id="newCustomerMessage" class="inline-feedback" role="status" hidden></p>
+        <div class="dialogactions"><button type="button" id="cancelNewCustomer">Cancelar</button><button type="submit" id="saveCustomer" class="primary">Guardar cliente</button></div>
+      </form>
+    </dialog>
     <dialog id="newDialog" aria-labelledby="newTitle">
       <div class="dialoghead">
         <h2 id="newTitle">Recibir una moto</h2>
