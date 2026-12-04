@@ -1420,7 +1420,50 @@ document.querySelectorAll("[data-close]").forEach((b) =>
     $(b.dataset.close).close();
   }),
 );
+function customerPhoneKey(value) {
+  const digits=String(value || "").replace(/\D/g,"");
+  if (digits.length===10) return digits;
+  if (digits.length===12 && digits.startsWith("52")) return digits.slice(2);
+  if (digits.length===13 && digits.startsWith("521")) return digits.slice(3);
+  return digits.length>=11 && digits.length<=15 ? digits : "";
+}
+function renderCustomerMatches() {
+  const form=$("newForm"), holder=$("customerMatches");
+  holder.replaceChildren();
+  const key=customerPhoneKey(form.elements.namedItem("client_phone").value);
+  const matches=key ? records.filter(r=>customerPhoneKey(r.client_phone)===key) : [];
+  holder.hidden=!matches.length;
+  if (!matches.length) return;
+  const names=new Map();
+  for(const r of matches) {
+    const nameKey=String(r.client_name).trim().replace(/\s+/g," ").toLocaleLowerCase("es");
+    if(!names.has(nameKey)) names.set(nameKey,new Map());
+    const motos=names.get(nameKey), motoKey=String(r.motorcycle).trim().toLocaleLowerCase("es")+"|"+(r.motorcycle_year||"");
+    if(!motos.has(motoKey)) motos.set(motoKey,r);
+  }
+  const title=document.createElement("p");
+  title.textContent=names.size>1 ? "Este teléfono tiene nombres distintos. Comprueba quién es el cliente antes de elegir." : "Encontramos servicios anteriores. Selecciona los datos si corresponden al mismo cliente y moto.";
+  holder.append(title);
+  for(const motos of names.values()) for(const r of motos.values()) {
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="day-order";
+    button.textContent=r.client_name+" · "+r.motorcycle+(r.motorcycle_year?" · "+r.motorcycle_year:"");
+    button.addEventListener("click",()=>{
+      form.elements.namedItem("client_name").value=r.client_name;
+      form.elements.namedItem("motorcycle").value=r.motorcycle;
+      form.elements.namedItem("motorcycle_year").value=r.motorcycle_year||"";
+      holder.hidden=true;
+    });
+    holder.append(button);
+  }
+  const note=document.createElement("small");
+  note.textContent="Si es otra persona o motocicleta, continúa con los datos correctos. No se fusionan registros.";
+  holder.append(note);
+}
+$("newForm").elements.namedItem("client_phone").addEventListener("input",renderCustomerMatches);
 $("newOrder").addEventListener("click", () => {
+  $("customerMatches").hidden=true;
   showOrderFeedback("newMessage", "");
   $("newForm").reset();
   $("newForm")
