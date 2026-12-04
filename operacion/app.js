@@ -200,6 +200,7 @@ function leave() {
   calendar?.removeAllEvents();
   $("mobileOrders").replaceChildren();
   $("todayOrders").replaceChildren();
+  if(!$("customersSection").hidden){document.querySelector('[data-tab="orders"]').click();}
   $("gate").hidden = false;
   $("workspace").hidden = true;
   $("signout").hidden = true;
@@ -1430,10 +1431,10 @@ function customerNameKey(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("es").replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
 let directoryBusy=false;
-let customerTabVersion=0,customerProfileVersion=0,customerTabRows=[],customerTabMotos=[],customerTabOrders=[],newOrderIdentity=null;
+let customerTabVersion=0,customerProfileVersion=0,customerTabRows=[],customerTabMotos=[],customerTabOrders=[],customerTabMerges=[],newOrderIdentity=null;
 function clearCustomerTab(){
   ++customerTabVersion;++customerProfileVersion;
-  customerTabRows=[];customerTabMotos=[];customerTabOrders=[];
+  customerTabRows=[];customerTabMotos=[];customerTabOrders=[];customerTabMerges=[];
   $("customerList").replaceChildren();$("customerProfile").replaceChildren();$("customerProfile").hidden=true;
   $("unlinkedCustomerOrders").replaceChildren();$("customerListStatus").textContent="";
   $("customerSearch").value="";$("customerFilter").value="";
@@ -1454,14 +1455,15 @@ async function loadCustomerTab(){
   $("customerListStatus").textContent="Cargando clientes…";
   $("customerList").replaceChildren();$("customerProfile").hidden=true;++customerProfileVersion;
   try{
-    const [c,m,o]=await Promise.all([
-      db.from("tf_customers").select("id,full_name,phone,phone_key").order("full_name").limit(1000),
-      db.from("tf_motorcycles").select("id,customer_id,model,model_year,plate").limit(1000),
-      db.from("tf_requests").select("id,customer_id,folio,motorcycle,service,status").not("customer_id","is",null).order("created_at",{ascending:false}).limit(1000)
+    const [c,m,o,g]=await Promise.all([
+      db.from("tf_customers").select("*").order("full_name").limit(1000),
+      db.from("tf_motorcycles").select("id,customer_id,model,model_year,plate,archived_at").limit(1000),
+      db.from("tf_requests").select("id,customer_id,folio,motorcycle,service,status").not("customer_id","is",null).order("created_at",{ascending:false}).limit(1000),
+      db.from("tf_customer_merges").select("id,source_id,target_id,created_at").is("undone_at",null).limit(1000)
     ]);
     if(v!==customerTabVersion||user!==currentUser||$("customersSection").hidden)return;
-    if(c.error||m.error||o.error)throw c.error||m.error||o.error;
-    customerTabRows=c.data;customerTabMotos=m.data;customerTabOrders=o.data;
+    if(c.error||m.error||o.error||g.error)throw c.error||m.error||o.error||g.error;
+    customerTabRows=c.data;customerTabMotos=m.data;customerTabOrders=o.data;customerTabMerges=g.data;
     renderCustomerTab();renderUnlinkedCustomerOrders();
   }catch{if(v===customerTabVersion&&user===currentUser)$("customerListStatus").textContent="No pudimos consultar clientes. Vuelve a abrir la pestaña para reintentar.";}
 }
@@ -1478,28 +1480,37 @@ function renderCustomerTab(){
   const holder=$("customerList");holder.replaceChildren();
   const rows=customerTabRows.map(c=>{
     const motos=customerTabMotos.filter(m=>m.customer_id===c.id),orders=customerTabOrders.filter(o=>o.customer_id===c.id);
-    const duplicate=customerTabRows.some(x=>x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name)));
+    const duplicate=!c.archived_at&&customerTabRows.some(x=>!x.archived_at&&x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name)));
     return {c,motos,orders,duplicate,repeat:orders.filter(o=>o.status==="entregada").length>=2};
   });
-  const visible=rows.filter(x=>(!term||customerNameKey([x.c.full_name,x.c.phone,...x.motos.map(m=>m.model+" "+(m.plate||""))].join(" ")).includes(term)||(digits.length>=3&&x.c.phone_key.includes(digits)))&&(!filter||(filter==="repeat"?x.repeat:x.duplicate)));
-  $("customerTotal").textContent=String(rows.length);$("customerRepeat").textContent=String(rows.filter(x=>x.repeat).length);$("customerDuplicates").textContent=String(rows.filter(x=>x.duplicate).length);
-  $("customerListStatus").textContent=visible.length+" de "+rows.length+" clientes cargados · "+rows.filter(x=>x.repeat).length+" recurrentes · "+rows.filter(x=>x.duplicate).length+" por revisar"+([customerTabRows,customerTabMotos,customerTabOrders].some(a=>a.length>=1000)?" · listado limitado a 1000 registros por consulta":"");
-  if(!visible.length){const empty=document.createElement("div");empty.className="customer-empty";const title=document.createElement("strong");title.textContent=rows.length?"No hay coincidencias":"Todavía no hay clientes vinculados";const note=document.createElement("p");note.textContent=rows.length?"Prueba otro nombre, teléfono o filtro.":"Vincula una orden de la lista inferior para crear tu primer expediente.";empty.append(title,note);holder.append(empty);return;}
-  for(const x of visible)holder.append(customerButton(x.c.full_name,()=>openCustomerProfile(x.c),x.c.phone+" · "+x.motos.length+" moto(s) · "+x.orders.length+" órdenes",x.duplicate?"Revisar":x.repeat?"Recurrente":""));
+  const active=rows.filter(x=>!x.c.archived_at);
+  const visible=(filter==="archived"?rows.filter(x=>x.c.archived_at):active).filter(x=>(!term||customerNameKey([x.c.full_name,x.c.phone,x.c.alternate_phone,x.c.email,x.c.locality,...x.motos.map(m=>m.model+" "+(m.plate||""))].join(" ")).includes(term)||(digits.length>=3&&(x.c.phone_key.includes(digits)||(x.c.alternate_phone||"").includes(digits))))&&(!filter||filter==="archived"||(filter==="repeat"?x.repeat:x.duplicate)));
+  $("customerTotal").textContent=String(active.length);$("customerRepeat").textContent=String(active.filter(x=>x.repeat).length);$("customerDuplicates").textContent=String(active.filter(x=>x.duplicate).length);
+  $("customerListStatus").textContent=visible.length+" de "+(filter==="archived"?rows.length-active.length:active.length)+(filter==="archived"?" archivados":" clientes activos")+" · "+active.filter(x=>x.repeat).length+" recurrentes · "+active.filter(x=>x.duplicate).length+" por revisar"+([customerTabRows,customerTabMotos,customerTabOrders].some(a=>a.length>=1000)?" · listado limitado a 1000 registros por consulta":"");
+  if(!visible.length){const empty=document.createElement("div");empty.className="customer-empty";const title=document.createElement("strong");title.textContent=rows.length?"No hay coincidencias":"Todavía no hay clientes vinculados";const note=document.createElement("p");note.textContent=rows.length?"Prueba otro nombre, teléfono o filtro.":"Registra un cliente o vincula una orden de la lista inferior.";empty.append(title,note);holder.append(empty);return;}
+  for(const x of visible)holder.append(customerButton(x.c.full_name,()=>openCustomerProfile(x.c),x.c.phone+" · "+x.motos.length+" moto(s) · "+x.orders.length+" órdenes",x.c.archived_at?"Archivado":x.duplicate?"Revisar":x.repeat?"Recurrente":""));
 }
 async function openCustomerProfile(c){
   const v=++customerProfileVersion,user=currentUser,holder=$("customerProfile");holder.hidden=false;holder.textContent="Cargando expediente…";
   try{
-    const [m,o]=await Promise.all([db.from("tf_motorcycles").select("id,customer_id,model,model_year,plate").eq("customer_id",c.id).limit(100),db.from("tf_requests").select("id,folio,motorcycle,service,status").eq("customer_id",c.id).order("created_at",{ascending:false}).limit(50)]);
+    const [m,o,fresh]=await Promise.all([db.from("tf_motorcycles").select("*").eq("customer_id",c.id).limit(100),db.from("tf_requests").select("id,folio,motorcycle,service,status").eq("customer_id",c.id).order("created_at",{ascending:false}).limit(50),db.from("tf_customers").select("*").eq("id",c.id).single()]);
     if(v!==customerProfileVersion||user!==currentUser||$("customersSection").hidden)return;
-    if(m.error||o.error)throw m.error||o.error;
+    if(m.error||o.error||fresh.error)throw m.error||o.error||fresh.error;
+    c=fresh.data;
     holder.replaceChildren();const title=document.createElement("h3");title.textContent=c.full_name;holder.append(title);
     textRow(holder,"Teléfono",c.phone);textRow(holder,"ID",c.id.slice(0,8).toUpperCase());
+    const labels={email:"Correo",alternate_phone:"Teléfono alternativo",locality:"Localidad",customer_type:"Tipo de cliente",referral_source:"Procedencia",notes:"Notas internas"};
+    const choices={particular:"Particular",empresa:"Empresa",repartidor:"Repartidor",renta:"Renta de motos",otro:"Otro",recomendacion:"Recomendación",google:"Google Maps",redes:"Redes sociales",web:"Página web",local:"Pasó frente al taller"};
+    for(const [key,label] of Object.entries(labels))if(c[key])textRow(holder,label,choices[c[key]]||c[key]);
+    const activeMerge=customerTabMerges.find(g=>g.source_id===c.id||g.target_id===c.id);
+    if(!c.archived_at)holder.append(customerButton("Editar cliente",()=>openCustomerEditor(c)));
+    if(!activeMerge||activeMerge.target_id===c.id)holder.append(customerButton(c.archived_at?"Restaurar cliente":"Archivar cliente",()=>setCrmArchive(c,"customer",c.id,!c.archived_at)));
+    if(activeMerge){const other=customerTabRows.find(x=>x.id===(activeMerge.source_id===c.id?activeMerge.target_id:activeMerge.source_id));textRow(holder,"Expediente fusionado",other?.full_name||"Otro expediente");holder.append(customerButton("Deshacer fusión",()=>undoCrmMerge(c,activeMerge)));}
     const phone=customerPhoneKey(c.phone);if(phone){const wa=document.createElement("a");wa.className="jump-link";wa.textContent="Contactar por WhatsApp";wa.href="https://wa.me/"+(phone.length===10?"52"+phone:phone);wa.target="_blank";wa.rel="noopener noreferrer";holder.append(wa);}
-    for(const other of customerTabRows.filter(x=>x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name))))textRow(holder,"Posible duplicado",other.full_name+" · "+other.phone);
+    if(!c.archived_at&&!activeMerge)for(const other of customerTabRows.filter(x=>!x.archived_at&&x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name))))holder.append(customerButton("Comparar posible duplicado",()=>compareCrmMerge(c,other),other.full_name+" · "+other.phone,"Revisar"));
     textRow(holder,"Motocicletas",String(m.data.length)+(m.data.length===100?"+":""));
-    holder.append(customerButton("+ Agregar moto",()=>openAddBike(c)));
-    for(const bike of m.data){textRow(holder,"Moto",bike.model+(bike.model_year?" · "+bike.model_year:"")+(bike.plate?" · "+bike.plate:""));holder.append(customerButton("Nuevo servicio · "+bike.model,()=>startCustomerService(c,bike)));}
+    if(!c.archived_at)holder.append(customerButton("+ Agregar moto",()=>openAddBike(c)));
+    for(const bike of m.data){textRow(holder,bike.archived_at?"Moto archivada":"Moto",bike.model+(bike.model_year?" · "+bike.model_year:"")+(bike.plate?" · "+bike.plate:"")+(bike.vin?" · NIV "+bike.vin:""));if(!c.archived_at){if(!bike.archived_at){holder.append(customerButton("Nuevo servicio · "+bike.model,()=>startCustomerService(c,bike)));holder.append(customerButton("Editar · "+bike.model,()=>openAddBike(c,bike)));}holder.append(customerButton((bike.archived_at?"Restaurar · ":"Archivar · ")+bike.model,()=>setCrmArchive(c,"motorcycle",bike.id,!bike.archived_at)));}}
     textRow(holder,"Historial",o.data.length===50?"50 órdenes recientes":o.data.length+" órdenes");
     for(const r of o.data){holder.append(customerButton(r.folio+" · "+r.service+" · "+(states[r.status]||r.status),async()=>{if(!records.some(x=>x.id===r.id)){const {data,error}=await db.from("tf_requests").select("*").eq("id",r.id).single();if(error||!data||user!==currentUser)return;records.push(data);}openOrder(r.id);}));}
     holder.scrollIntoView({block:"nearest"});
@@ -1516,9 +1527,12 @@ function startCustomerService(c,bike){
   $("customerMatches").hidden=true;
 }
 let bikeOwner=null,bikeSaving=false,bikeDraftId=null,manualDraftKey=null,manualChoice=null;
-function openAddBike(c){
- if(bikeSaving||!currentUser)return;
- bikeOwner=c;bikeDraftId=crypto.randomUUID();$("addBikeForm").reset();$("addBikeOwner").textContent=c.full_name;
+let editingBike=false;
+function openAddBike(c,bike=null){
+ if(bikeSaving||!currentUser||c.archived_at)return;
+ editingBike=!!bike;bikeOwner=c;bikeDraftId=bike?.id||crypto.randomUUID();$("addBikeForm").reset();$("addBikeOwner").textContent=c.full_name;
+ $("addBikeTitle").textContent=bike?"Editar motocicleta":"Agregar motocicleta";
+ if(bike)for(const name of ["model","model_year","plate","vin"])$("addBikeForm").elements.namedItem(name).value=bike[name]??"";
  showOrderFeedback("addBikeMessage","");$("addBikeDialog").showModal();
 }
 for(const id of ["closeAddBike","cancelAddBike"])$(id).addEventListener("click",()=>{if(!bikeSaving)$("addBikeDialog").close();});
@@ -1534,15 +1548,51 @@ $("addBikeForm").addEventListener("submit",async e=>{
    if(pe)throw pe;
    if(prior.some(m=>m.id!==bikeDraftId&&((vin&&m.vin===vin)||(plate&&m.plate===plate)))){showOrderFeedback("addBikeMessage","Ya existe una moto con esa placa o serie en este expediente.",true);return;}
    if(prior.some(m=>m.id!==bikeDraftId&&customerNameKey(m.model)===customerNameKey(model)&&!plate&&!vin)&&!confirm("Hay una moto del mismo modelo. ¿Confirmas que es otra motocicleta?"))return;
-   if(!prior.some(m=>m.id===bikeDraftId)){
-     const {error}=await db.from("tf_motorcycles").insert({id:bikeDraftId,customer_id:owner.id,model,model_year:fields.model_year?Number(fields.model_year):null,plate,vin});
-     if(error)throw error;
-   }
+   const values={model,model_year:fields.model_year?Number(fields.model_year):null,plate,vin};
+   if(editingBike){const {data,error}=await db.from("tf_motorcycles").update(values).eq("id",bikeDraftId).eq("customer_id",owner.id).is("archived_at",null).select("id").single();if(error||!data)throw error||Error("Sin confirmación");}
+   else if(!prior.some(m=>m.id===bikeDraftId)){const {error}=await db.from("tf_motorcycles").insert({id:bikeDraftId,customer_id:owner.id,...values});if(error)throw error;}
    if(user!==currentUser)return;
    $("addBikeDialog").close();await loadCustomerTab();if(user===currentUser)await openCustomerProfile(owner);
  }catch{if(user===currentUser)showOrderFeedback("addBikeMessage","No pudimos confirmar el registro. Revisa el expediente antes de repetir.",true);}
  finally{bikeSaving=false;$("saveBike").disabled=false;}
 });
+let crmActionBusy=false;
+async function setCrmArchive(c,kind,id,archived){
+ if(crmActionBusy||!confirm(archived?"¿Archivar este registro? Se conservará su historial.":"¿Restaurar este registro?"))return;
+ crmActionBusy=true;const user=currentUser;
+ try{const {error}=await db.rpc("tf_set_crm_archived",{p_kind:kind,p_id:id,p_archived:archived});if(error)throw error;if(user!==currentUser)return;await loadCustomerTab();if(user===currentUser)await openCustomerProfile(c);message(archived?"Registro archivado.":"Registro restaurado.");}
+ catch(e){if(user===currentUser)message(e?.message||"No se pudo actualizar el registro.",true);}finally{crmActionBusy=false;}
+}
+async function compareCrmMerge(target,source){
+ if(crmActionBusy||!currentUser)return;
+ const holder=$("customerProfile"),user=currentUser,v=customerProfileVersion;crmActionBusy=true;
+ try{
+  const [a,b,m,o]=await Promise.all([db.from("tf_customers").select("*").eq("id",target.id).single(),db.from("tf_customers").select("*").eq("id",source.id).single(),db.from("tf_motorcycles").select("id,model,customer_id,plate,model_year").in("customer_id",[target.id,source.id]).limit(1000),db.from("tf_requests").select("id,customer_id,folio,status").in("customer_id",[target.id,source.id]).limit(1000)]);
+  if(a.error||b.error||m.error||o.error)throw a.error||b.error||m.error||o.error;
+  if(user!==currentUser||v!==customerProfileVersion)return;
+  const panel=document.createElement("section");panel.className="customer-backlog";panel.id="crmMergeComparison";
+  const heading=document.createElement("h3");heading.textContent="Comparar expedientes";panel.append(heading);
+  for(const [role,c] of [["Conservar",a.data],["Fusionar en el anterior",b.data]]){textRow(panel,role,c.full_name+" · "+c.phone);for(const [key,label] of [["email","Correo"],["alternate_phone","Teléfono alternativo"],["locality","Localidad"],["notes","Notas"]])if(c[key])textRow(panel,label,c[key]);for(const bike of m.data.filter(x=>x.customer_id===c.id))textRow(panel,"Moto",bike.model+(bike.plate?" · "+bike.plate:""));textRow(panel,"Órdenes consultadas",String(o.data.filter(x=>x.customer_id===c.id).length));}
+  const note=document.createElement("p");note.textContent="Se conservan los datos del expediente principal. Se trasladan motos y órdenes; el otro perfil queda archivado. No se fusionan motos entre sí. Si se registra una nueva orden en una moto trasladada, deshacer requerirá revisión manual.";panel.append(note);
+  panel.append(customerButton("Cambiar expediente principal",()=>{panel.remove();void compareCrmMerge(source,target);}));
+  panel.append(customerButton("Confirmar fusión",async()=>{if(crmActionBusy||user!==currentUser||!confirm("¿Confirmas que ambos expedientes son de la misma persona?"))return;crmActionBusy=true;try{const {error}=await db.rpc("tf_merge_customers",{p_source:source.id,p_target:target.id});if(error)throw error;if(user!==currentUser)return;await loadRecords();await loadCustomerTab();if(user===currentUser)await openCustomerProfile(target);message("Expedientes fusionados.");}catch(e){if(user===currentUser)message(e?.message||"No se pudo fusionar.",true);}finally{crmActionBusy=false;}}));
+  $("crmMergeComparison")?.remove();holder.append(panel);panel.scrollIntoView({block:"nearest"});
+ }catch(e){if(user===currentUser)message(e?.message||"No se pudieron comparar los expedientes.",true);}finally{crmActionBusy=false;}
+}
+async function undoCrmMerge(c,merge){
+ if(crmActionBusy||!confirm("¿Deshacer la fusión y devolver motos y órdenes a su expediente original?"))return;
+ crmActionBusy=true;const user=currentUser;try{const {error}=await db.rpc("tf_undo_customer_merge",{p_merge:merge.id});if(error)throw error;if(user!==currentUser)return;await loadRecords();await loadCustomerTab();if(user===currentUser)await openCustomerProfile(c);message("Fusión revertida.");}catch(e){if(user===currentUser)message(e?.message||"No se pudo deshacer.",true);}finally{crmActionBusy=false;}
+}
+async function expandCrmCandidates(candidates){
+ const archived=candidates.filter(c=>c.archived_at).map(c=>c.id);
+ if(!archived.length)return candidates;
+ const {data,error}=await db.from("tf_customer_merges").select("source_id,target_id").in("source_id",archived).is("undone_at",null);
+ if(error)throw error;
+ if(!data.length)return candidates;
+ const {data:targets,error:te}=await db.from("tf_customers").select("id,full_name,phone,phone_key,archived_at").in("id",data.map(x=>x.target_id));
+ if(te)throw te;
+ return [...new Map([...candidates,...targets].map(c=>[c.id,c])).values()];
+}
 function resetManualChoice(){
  manualChoice=null;$("manualIdentityReview").hidden=true;$("manualIdentityReview").replaceChildren();
 }
@@ -1552,9 +1602,9 @@ async function resolveManualIdentity(fields){
  const fingerprint=manualFingerprint(fields);
  if(manualChoice?.fingerprint===fingerprint&&manualChoice.ready)return manualChoice;
  const key=customerPhoneKey(fields.client_phone);
- const [a,b]=await Promise.all([db.from("tf_customers").select("id,full_name,phone,phone_key").eq("phone_key",key),db.from("tf_customers").select("id,full_name,phone,phone_key").limit(1000)]);
+ const [a,b]=await Promise.all([db.from("tf_customers").select("id,full_name,phone,phone_key,archived_at").eq("phone_key",key),db.from("tf_customers").select("id,full_name,phone,phone_key,archived_at").limit(1000)]);
  if(a.error||b.error)throw a.error||b.error;
- const candidates=[...new Map([...a.data,...b.data.filter(c=>customerNameSimilar(c.full_name,fields.client_name))].map(c=>[c.id,c])).values()];
+ const candidates=await expandCrmCandidates([...new Map([...a.data,...b.data.filter(c=>customerNameSimilar(c.full_name,fields.client_name))].map(c=>[c.id,c])).values()]);
  const old=records.filter(r=>!r.customer_id&&(customerPhoneKey(r.client_phone)===key||customerNameSimilar(r.client_name,fields.client_name)));
  if(!candidates.length&&!old.length)return {customer_id:null,motorcycle_id:null,shared:false};
  const holder=$("manualIdentityReview");holder.hidden=false;holder.replaceChildren();
@@ -1562,17 +1612,17 @@ async function resolveManualIdentity(fields){
  const note=document.createElement("p");note.textContent="Encontramos coincidencias. Selecciona el expediente correcto o confirma que es otra persona."+(old.length?" Hay "+old.length+" orden(es) anteriores sin expediente; se podrán vincular después.":"");holder.append(note);
  const select=document.createElement("select");select.setAttribute("aria-label","Cliente");select.add(new Option("Seleccionar cliente",""));
  const knownBikes=new Map();
- for(const c of candidates)select.add(new Option(c.full_name+" · "+c.phone,c.id));
+ for(const c of candidates){const option=new Option(c.full_name+" · "+c.phone+(c.archived_at?" · Archivado":""),c.id);option.disabled=!!c.archived_at;select.add(option);}
  if(!candidates.some(c=>c.phone_key===key&&customerNameKey(c.full_name)===customerNameKey(fields.client_name)))select.add(new Option("Crear cliente nuevo","new"));
  holder.append(select);
  const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta");moto.disabled=true;holder.append(moto);
  const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";label.append(check,document.createTextNode(" Confirmo que la selección corresponde a esta persona y motocicleta."));holder.append(label);
  let version=0;
- function update(){manualChoice={fingerprint,ready:!!select.value&&!!moto.value&&check.checked&&!moto.disabled,customer_id:select.value==="new"?null:select.value,motorcycle_id:moto.value==="new"?null:moto.value,shared:select.value==="new"&&check.checked,bike:knownBikes.get(moto.value)||null};}
+ function update(){manualChoice={fingerprint,ready:!!select.value&&!!moto.value&&check.checked&&!moto.disabled,customer_id:select.value==="new"?null:select.value,motorcycle_id:moto.value==="new"?null:moto.value,shared:select.value==="new"&&check.checked,bike:knownBikes.get(moto.value)||null,customer:candidates.find(c=>c.id===select.value)||null};}
  select.addEventListener("change",async()=>{
   const v=++version;check.checked=false;moto.replaceChildren();moto.disabled=true;update();if(!select.value)return;
   if(select.value!=="new"){
-   const {data,error}=await db.from("tf_motorcycles").select("id,model,model_year,plate").eq("customer_id",select.value).limit(1000);
+   const {data,error}=await db.from("tf_motorcycles").select("id,model,model_year,plate").eq("customer_id",select.value).is("archived_at",null).limit(1000);
    if(v!==version||!holder.contains(moto))return;
    if(error){showOrderFeedback("newMessage","No se pudieron consultar las motos.",true);return;}
    moto.add(new Option("Seleccionar moto",""));for(const m of data){knownBikes.set(m.id,m);moto.add(new Option(m.model+(m.model_year?" · "+m.model_year:"")+(m.plate?" · "+m.plate:""),m.id));}
@@ -1582,10 +1632,18 @@ async function resolveManualIdentity(fields){
  moto.addEventListener("change",()=>{check.checked=false;update();});check.addEventListener("change",update);
  holder.scrollIntoView({block:"nearest"});return null;
 }
-let creatingCustomer=false;
+let creatingCustomer=false,editingCustomer=null;
+const customerFields=["full_name","phone","email","alternate_phone","locality","customer_type","referral_source","notes"];
+function openCustomerEditor(c=null){
+  if(!currentUser||creatingCustomer)return;
+  editingCustomer=c;$("newCustomerForm").reset();$("customerExtra").open=false;
+  $("newCustomerTitle").textContent=c?"Editar cliente":"Nuevo cliente";
+  if(c){for(const key of customerFields)$("newCustomerForm").elements.namedItem(key).value=c[key]??"";}
+  showOrderFeedback("newCustomerMessage","");renderNewCustomerMatches();$("newCustomerDialog").showModal();
+}
 function newCustomerCandidates(){
-  const f=$("newCustomerForm").elements,key=customerPhoneKey(f.namedItem("phone").value),name=f.namedItem("full_name").value;
-  return {key,customers:customerTabRows.filter(c=>(key&&c.phone_key===key)||customerNameSimilar(c.full_name,name)),orders:records.filter(r=>!r.customer_id&&((key&&customerPhoneKey(r.client_phone)===key)||customerNameSimilar(r.client_name,name)))};
+  const f=$("newCustomerForm").elements,key=customerPhoneKey(f.namedItem("phone").value),name=f.namedItem("full_name").value,alt=customerPhoneKey(f.namedItem("alternate_phone").value);
+  return {key,customers:customerTabRows.filter(c=>c.id!==editingCustomer?.id&&((key&&(c.phone_key===key||c.alternate_phone===key))||(alt&&(c.phone_key===alt||c.alternate_phone===alt))||customerNameSimilar(c.full_name,name))),orders:editingCustomer?[]:records.filter(r=>!r.customer_id&&((key&&customerPhoneKey(r.client_phone)===key)||customerNameSimilar(r.client_name,name)))};
 }
 function renderNewCustomerMatches(){
   const result=newCustomerCandidates(),holder=$("newCustomerMatches");
@@ -1597,29 +1655,25 @@ function renderNewCustomerMatches(){
   for(const c of result.customers.slice(0,8))holder.append(customerButton(c.full_name,()=>{$("newCustomerDialog").close();void openCustomerProfile(c);},c.phone,"Ver cliente"));
   for(const r of result.orders.slice(0,8))holder.append(customerButton(r.client_name,()=>{$("newCustomerDialog").close();void openOrder(r.id);},r.folio+" · "+r.motorcycle,"Vincular orden"));
 }
-$("newCustomer").addEventListener("click",()=>{
-  if(!currentUser||creatingCustomer)return;
-  $("newCustomerForm").reset();showOrderFeedback("newCustomerMessage","");
-  renderNewCustomerMatches();$("newCustomerDialog").showModal();
-});
-for(const n of ["full_name","phone"])$("newCustomerForm").elements.namedItem(n).addEventListener("input",renderNewCustomerMatches);
+$("newCustomer").addEventListener("click",()=>openCustomerEditor());
+for(const n of ["full_name","phone","alternate_phone"])$("newCustomerForm").elements.namedItem(n).addEventListener("input",renderNewCustomerMatches);
 for(const id of ["closeNewCustomer","cancelNewCustomer"])$(id).addEventListener("click",()=>{if(!creatingCustomer)$("newCustomerDialog").close();});
 $("newCustomerDialog").addEventListener("cancel",e=>{if(creatingCustomer)e.preventDefault();});
 $("newCustomerForm").addEventListener("submit",async e=>{
   e.preventDefault();if(creatingCustomer||!currentUser)return;
   const f=e.currentTarget,fields=Object.fromEntries(new FormData(f)),candidate=newCustomerCandidates(),user=currentUser;
   const name=String(fields.full_name||"").trim();
-  if(name.length<2||!candidate.key){showOrderFeedback("newCustomerMessage","Revisa nombre y teléfono.",true);return;}
+  if(name.length<2||!candidate.key||(fields.alternate_phone&&!customerPhoneKey(fields.alternate_phone))){showOrderFeedback("newCustomerMessage","Revisa nombre y teléfonos.",true);return;}
   if((candidate.customers.length||candidate.orders.length)&&!$("newCustomerConfirm").checked){showOrderFeedback("newCustomerMessage","Revisa las coincidencias y confirma si es una persona distinta.",true);return;}
   creatingCustomer=true;$("saveCustomer").disabled=true;$("saveCustomer").textContent="Guardando…";
-  const inputs=f.querySelectorAll("input,button");inputs.forEach(x=>x.disabled=true);
+  const inputs=f.querySelectorAll("input,button,select,textarea");inputs.forEach(x=>x.disabled=true);
   try{
-    const {data,error}=await db.rpc("tf_register_customer",{p_name:name,p_phone:candidate.key,p_model:null,p_year:null,p_shared_phone:$("newCustomerConfirm").checked});
+    const {data,error}=await db.rpc("tf_save_customer_profile",{p_id:editingCustomer?.id||null,p_fields:{...fields,full_name:name,phone:candidate.key,alternate_phone:fields.alternate_phone?customerPhoneKey(fields.alternate_phone):null},p_shared:$("newCustomerConfirm").checked});
     if(error||!data?.id)throw error||Error("Sin confirmación");
     if(user!==currentUser)return;
     $("newCustomerDialog").close();$("customerSearch").value="";$("customerFilter").value="";
     await loadCustomerTab();if(user===currentUser&&!$("customersSection").hidden)await openCustomerProfile(data);
-    message("Cliente registrado.");
+    message(editingCustomer?"Cliente actualizado.":"Cliente registrado.");
   }catch(err){if(user===currentUser)showOrderFeedback("newCustomerMessage",/ya existe|Teléfono existente/i.test(err?.message||"")?"Ya existe un cliente con esos datos. Cierra y actualiza el directorio antes de reintentar.":"No pudimos confirmar el registro. Revisa el directorio antes de repetir.",true);}
   finally{creatingCustomer=false;inputs.forEach(x=>x.disabled=false);$("saveCustomer").textContent="Guardar cliente";}
 });
@@ -1642,7 +1696,7 @@ async function renderCustomerDirectory(order,version){
   showOrderFeedback("customerDirectoryMessage","");
   try{
     const phone=customerPhoneKey(order.client_phone);
-    const {data:customers,error}=await db.from("tf_customers").select("id,full_name,phone,phone_key").order("full_name").limit(1000);
+    const {data:customers,error}=await db.from("tf_customers").select("id,full_name,phone,phone_key,archived_at").order("full_name").limit(1000);
     if(error)throw error;
     if(!active())return;
     holder.replaceChildren();
@@ -1657,12 +1711,12 @@ async function renderCustomerDirectory(order,version){
       for(const r of history)textRow(holder,r.folio,r.motorcycle+" · "+r.service+" · "+(states[r.status]||r.status));
       return;
     }
-    const candidates=customers.filter(c=>(phone && c.phone_key===phone)||customerNameSimilar(c.full_name,order.client_name));
+    const candidates=await expandCrmCandidates(customers.filter(c=>(phone && c.phone_key===phone)||customerNameSimilar(c.full_name,order.client_name)));if(!active())return;
     const note=document.createElement("p");note.textContent=candidates.length?"Revisa las coincidencias antes de crear otro cliente.":"Sin coincidencias en el directorio consultado. Verifica los datos antes de registrar.";holder.append(note);
     const select=document.createElement("select");select.setAttribute("aria-label","Cliente del expediente");
     select.add(new Option("Selecciona cliente",""));
-    for(const c of candidates)select.add(new Option(c.full_name+" · "+c.phone+(c.phone_key===phone?" · mismo teléfono":" · nombre similar"),c.id));
-    select.add(new Option("Registrar cliente nuevo","new"));holder.append(select);
+    for(const c of candidates){const option=new Option(c.full_name+" · "+c.phone+(c.archived_at?" · Archivado":c.phone_key===phone?" · mismo teléfono":" · nombre similar"),c.id);option.disabled=!!c.archived_at;select.add(option);}
+    if(!candidates.some(c=>c.phone_key===phone&&customerNameKey(c.full_name)===customerNameKey(order.client_name)))select.add(new Option("Registrar cliente nuevo","new"));holder.append(select);
     const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta del expediente");moto.disabled=true;holder.append(moto);
     const confirmLabel=document.createElement("label"), confirm=document.createElement("input");confirm.type="checkbox";confirmLabel.append(confirm,document.createTextNode(" Confirmo que es la persona y motocicleta correctas; si comparte teléfono, es un cliente distinto."));holder.append(confirmLabel);
     const save=document.createElement("button");save.type="button";save.className="primary";save.textContent="Vincular expediente";save.disabled=true;holder.append(save);
@@ -1672,7 +1726,7 @@ async function renderCustomerDirectory(order,version){
       const v=++choiceVersion;confirm.checked=false;moto.replaceChildren();moto.disabled=true;update();
       if(!select.value)return;
       if(select.value!=="new"){
-        const {data,error}=await db.from("tf_motorcycles").select("id,model,model_year,plate").eq("customer_id",select.value).order("created_at");
+        const {data,error}=await db.from("tf_motorcycles").select("id,model,model_year,plate").eq("customer_id",select.value).is("archived_at",null).order("created_at");
         if(!active()||v!==choiceVersion)return;
         if(error){showOrderFeedback("customerDirectoryMessage","No pudimos consultar las motos.",true);return;}
         moto.add(new Option("Selecciona motocicleta",""));
@@ -1822,6 +1876,7 @@ $("newForm").addEventListener("submit", async (e) => {
   try {
     const identity=await resolveManualIdentity(payload);
     if(!identity){showOrderFeedback("newMessage","Confirma el expediente y vuelve a pulsar Guardar orden.");return;}
+    if(identity.customer){payload.client_name=identity.customer.full_name;payload.client_phone=identity.customer.phone;}
     if(identity.bike){payload.motorcycle=identity.bike.model;payload.motorcycle_year=identity.bike.model_year;}
     const {data,error}=await db.rpc("tf_create_linked_manual_order",{p_payload:payload,p_key:manualDraftKey,p_customer:identity.customer_id,p_motorcycle:identity.motorcycle_id,p_shared_phone:identity.shared});
     if (error || !data?.id || !data?.folio)
