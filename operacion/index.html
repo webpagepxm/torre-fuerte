@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=nav-dock-4" />
+    <link rel="stylesheet" href="./style.css?v=v2-finance-1" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=nav-dock-4"></script>
+    <script type="module" src="./app.js?v=v2-finance-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -105,6 +105,7 @@
         <details id="accountMenu" class="account-menu" hidden>
           <summary><span class="account-prefix">Tu </span>cuenta</summary>
           <div>
+            <button type="button" id="openCash" class="linkbtn">Caja y finanzas</button>
             <a class="account-install-link" href="./instalar.html">Instalar app</a>
             <button type="button" id="changePass" class="linkbtn" hidden>
               Cambiar clave</button
@@ -881,6 +882,7 @@
               aria-live="polite"
               hidden
             ></p>
+            <div id="orderFinance" class="finance-panel" aria-live="polite"></div>
             <div class="document-export">
               <h4 class="document-subheading">Entregar nota al cliente</h4>
               <div class="document-panel__actions">
@@ -909,6 +911,7 @@
         </section>
       </div>
     </dialog>
+    <dialog id="cashDialog" aria-labelledby="cashTitle"><div class="dialoghead"><h2 id="cashTitle">Caja y finanzas</h2><button type="button" id="closeCash" aria-label="Cerrar caja">×</button></div><div class="dialogcontent"><div id="cashContent" class="finance-panel" aria-live="polite"></div></div></dialog>
     <dialog id="passwordDialog" aria-labelledby="passwordTitle">
       <div class="dialoghead">
         <h2 id="passwordTitle">Cambiar contraseña</h2>
