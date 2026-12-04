@@ -1486,8 +1486,8 @@ function renderCustomerTab(){
   const active=rows.filter(x=>!x.c.archived_at);
   const visible=(filter==="archived"?rows.filter(x=>x.c.archived_at):active).filter(x=>(!term||customerNameKey([x.c.full_name,x.c.phone,x.c.alternate_phone,x.c.email,x.c.locality,...x.motos.map(m=>m.model+" "+(m.plate||""))].join(" ")).includes(term)||(digits.length>=3&&(x.c.phone_key.includes(digits)||(x.c.alternate_phone||"").includes(digits))))&&(!filter||filter==="archived"||(filter==="repeat"?x.repeat:x.duplicate)));
   $("customerTotal").textContent=String(active.length);$("customerRepeat").textContent=String(active.filter(x=>x.repeat).length);$("customerDuplicates").textContent=String(active.filter(x=>x.duplicate).length);
-  $("customerListStatus").textContent=visible.length+" de "+rows.length+" clientes cargados · "+rows.filter(x=>x.repeat).length+" recurrentes · "+rows.filter(x=>x.duplicate).length+" por revisar"+([customerTabRows,customerTabMotos,customerTabOrders].some(a=>a.length>=1000)?" · listado limitado a 1000 registros por consulta":"");
-  if(!visible.length){const empty=document.createElement("div");empty.className="customer-empty";const title=document.createElement("strong");title.textContent=rows.length?"No hay coincidencias":"Todavía no hay clientes vinculados";const note=document.createElement("p");note.textContent=rows.length?"Prueba otro nombre, teléfono o filtro.":"Vincula una orden de la lista inferior para crear tu primer expediente.";empty.append(title,note);holder.append(empty);return;}
+  $("customerListStatus").textContent=visible.length+" de "+(filter==="archived"?rows.length-active.length:active.length)+(filter==="archived"?" archivados":" clientes activos")+" · "+active.filter(x=>x.repeat).length+" recurrentes · "+active.filter(x=>x.duplicate).length+" por revisar"+([customerTabRows,customerTabMotos,customerTabOrders].some(a=>a.length>=1000)?" · listado limitado a 1000 registros por consulta":"");
+  if(!visible.length){const empty=document.createElement("div");empty.className="customer-empty";const title=document.createElement("strong");title.textContent=rows.length?"No hay coincidencias":"Todavía no hay clientes vinculados";const note=document.createElement("p");note.textContent=rows.length?"Prueba otro nombre, teléfono o filtro.":"Registra un cliente o vincula una orden de la lista inferior.";empty.append(title,note);holder.append(empty);return;}
   for(const x of visible)holder.append(customerButton(x.c.full_name,()=>openCustomerProfile(x.c),x.c.phone+" · "+x.motos.length+" moto(s) · "+x.orders.length+" órdenes",x.c.archived_at?"Archivado":x.duplicate?"Revisar":x.repeat?"Recurrente":""));
 }
 async function openCustomerProfile(c){
@@ -1618,7 +1618,7 @@ async function resolveManualIdentity(fields){
  const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta");moto.disabled=true;holder.append(moto);
  const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";label.append(check,document.createTextNode(" Confirmo que la selección corresponde a esta persona y motocicleta."));holder.append(label);
  let version=0;
- function update(){manualChoice={fingerprint,ready:!!select.value&&!!moto.value&&check.checked&&!moto.disabled,customer_id:select.value==="new"?null:select.value,motorcycle_id:moto.value==="new"?null:moto.value,shared:select.value==="new"&&check.checked,bike:knownBikes.get(moto.value)||null};}
+ function update(){manualChoice={fingerprint,ready:!!select.value&&!!moto.value&&check.checked&&!moto.disabled,customer_id:select.value==="new"?null:select.value,motorcycle_id:moto.value==="new"?null:moto.value,shared:select.value==="new"&&check.checked,bike:knownBikes.get(moto.value)||null,customer:candidates.find(c=>c.id===select.value)||null};}
  select.addEventListener("change",async()=>{
   const v=++version;check.checked=false;moto.replaceChildren();moto.disabled=true;update();if(!select.value)return;
   if(select.value!=="new"){
@@ -1642,8 +1642,8 @@ function openCustomerEditor(c=null){
   showOrderFeedback("newCustomerMessage","");renderNewCustomerMatches();$("newCustomerDialog").showModal();
 }
 function newCustomerCandidates(){
-  const f=$("newCustomerForm").elements,key=customerPhoneKey(f.namedItem("phone").value),name=f.namedItem("full_name").value;
-  return {key,customers:customerTabRows.filter(c=>c.id!==editingCustomer?.id&&((key&&c.phone_key===key)||customerNameSimilar(c.full_name,name))),orders:editingCustomer?[]:records.filter(r=>!r.customer_id&&((key&&customerPhoneKey(r.client_phone)===key)||customerNameSimilar(r.client_name,name)))};
+  const f=$("newCustomerForm").elements,key=customerPhoneKey(f.namedItem("phone").value),name=f.namedItem("full_name").value,alt=customerPhoneKey(f.namedItem("alternate_phone").value);
+  return {key,customers:customerTabRows.filter(c=>c.id!==editingCustomer?.id&&((key&&(c.phone_key===key||c.alternate_phone===key))||(alt&&(c.phone_key===alt||c.alternate_phone===alt))||customerNameSimilar(c.full_name,name))),orders:editingCustomer?[]:records.filter(r=>!r.customer_id&&((key&&customerPhoneKey(r.client_phone)===key)||customerNameSimilar(r.client_name,name)))};
 }
 function renderNewCustomerMatches(){
   const result=newCustomerCandidates(),holder=$("newCustomerMatches");
@@ -1656,7 +1656,7 @@ function renderNewCustomerMatches(){
   for(const r of result.orders.slice(0,8))holder.append(customerButton(r.client_name,()=>{$("newCustomerDialog").close();void openOrder(r.id);},r.folio+" · "+r.motorcycle,"Vincular orden"));
 }
 $("newCustomer").addEventListener("click",()=>openCustomerEditor());
-for(const n of ["full_name","phone"])$("newCustomerForm").elements.namedItem(n).addEventListener("input",renderNewCustomerMatches);
+for(const n of ["full_name","phone","alternate_phone"])$("newCustomerForm").elements.namedItem(n).addEventListener("input",renderNewCustomerMatches);
 for(const id of ["closeNewCustomer","cancelNewCustomer"])$(id).addEventListener("click",()=>{if(!creatingCustomer)$("newCustomerDialog").close();});
 $("newCustomerDialog").addEventListener("cancel",e=>{if(creatingCustomer)e.preventDefault();});
 $("newCustomerForm").addEventListener("submit",async e=>{
@@ -1876,6 +1876,7 @@ $("newForm").addEventListener("submit", async (e) => {
   try {
     const identity=await resolveManualIdentity(payload);
     if(!identity){showOrderFeedback("newMessage","Confirma el expediente y vuelve a pulsar Guardar orden.");return;}
+    if(identity.customer){payload.client_name=identity.customer.full_name;payload.client_phone=identity.customer.phone;}
     if(identity.bike){payload.motorcycle=identity.bike.model;payload.motorcycle_year=identity.bike.model_year;}
     const {data,error}=await db.rpc("tf_create_linked_manual_order",{p_payload:payload,p_key:manualDraftKey,p_customer:identity.customer_id,p_motorcycle:identity.motorcycle_id,p_shared_phone:identity.shared});
     if (error || !data?.id || !data?.folio)
