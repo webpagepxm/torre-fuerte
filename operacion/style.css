@@ -3155,3 +3155,5 @@ dialog::backdrop {
     scroll-margin-top:8px;
   }
 }
+
+.finance-panel{display:grid;gap:12px;border:1px solid #b7c8f2;border-radius:12px;background:var(--paper);padding:16px;margin:18px 0;min-width:0}.finance-panel h3,.finance-panel h4,.finance-panel p{margin:0;overflow-wrap:anywhere}.finance-panel h4{font-size:16px;font-weight:650}.finance-metrics{background:white;border:1px solid var(--line);padding:12px;border-radius:8px}.finance-panel .crm-section{gap:10px}.finance-panel .identity-field input,.finance-panel .identity-field select{width:100%;font-size:16px}.finance-panel .fin-feedback{padding:10px;background:var(--positive-bg);color:var(--positive-ink);border-radius:8px}.finance-panel .fin-feedback.is-error{background:var(--error-bg);color:var(--error-ink)}.finance-panel .crm-actions button{flex:1}.finance-panel .crm-bike{background:white}@media(max-width:760px){.finance-panel{padding:12px}}
