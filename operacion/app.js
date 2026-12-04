@@ -2736,20 +2736,34 @@ async function runOrderFin(action,data){
  if(!["pay","reverse"].includes(action)||finBusy||!commercialOrder||!commercialState||!commercialVisible())return;
  const id=commercialOrder.id,v=commercialVersion,user=currentUser,holder=$("commercialFinance");finBusy=true;
  const controls=[...holder.querySelectorAll("button,input,select")];controls.forEach(x=>x.disabled=true);
- try{await finCall(action,id,data);if(user!==currentUser||v!==commercialVersion||!commercialVisible())return;await loadCommercialOrder(id);if(user===currentUser&&commercialVisible()&&commercialState?.id===id)finFeedback(holder,"Guardado y verificado.");}
+ try{const result=await finCall(action,id,data);if(user!==currentUser||v!==commercialVersion||!commercialVisible())return;await loadCommercialOrder(id);if(user===currentUser&&commercialVisible()&&commercialState?.id===id){finFeedback(holder,"Guardado y verificado.");if(action==="pay"){const box=crmNode("div","cash-action-form");box.append(crmNode("strong","","Pago registrado · "+moneyCents(result.amount_cents)),finButton("Descargar comprobante",()=>void downloadPaymentReceipt(result,commercialOrder)),finButton("Volver a Caja",()=>switchFinanceView("cash")));holder.prepend(box);}}}
  catch(e){if(user===currentUser&&v===commercialVersion&&commercialVisible())finFeedback(holder,e?.message||"No se pudo confirmar. Revisa el movimiento antes de repetir.",true);}
  finally{finBusy=false;controls.forEach(x=>x.disabled=false);}
 }
+async function downloadPaymentReceipt(p,order){
+ try{await ensurePdfLibrary();const rows=[["Folio de orden",order.folio],["Referencia de pago",p.id],["Cliente",order.client_name],["Motocicleta",order.motorcycle],["Fecha",new Date(p.created_at).toLocaleString("es-MX")],["Método",p.method],["Importe pagado",moneyCents(p.amount_cents)]];
+ if(p.received_cents!=null)rows.push(["Efectivo recibido",moneyCents(p.received_cents)],["Cambio",moneyCents(p.change_cents)]);
+ if(p.note)rows.push(["Referencia",p.note]);if(p.reversed_at)rows.push(["Estado","Pago revertido"]);
+ window.pdfMake.createPdf({pageSize:"A5",pageMargins:28,content:[{text:"TORRE FUERTE",fontSize:22,bold:true},{text:"COMPROBANTE DE PAGO",fontSize:14,bold:true,margin:[0,8,0,18]},...rows.map(([k,v])=>({text:k+": "+v,margin:[0,0,0,7]})),{text:"Comprobante informativo. No es factura fiscal.",fontSize:9,margin:[0,18,0,0]}]}).download(order.folio+"-pago-"+p.id.slice(0,8)+".pdf");
+ }catch(e){message(e?.message||"No se pudo generar el comprobante.",true);}
+}
 function renderOrderFinance(){
- const holder=$("commercialFinance"),f=commercialState,selected=commercialOrder;if(!f||!selected)return;holder.replaceChildren(crmNode("h4","","Cobro de servicio"));
+ const holder=$("commercialFinance"),f=commercialState,selected=commercialOrder;if(!f||!selected)return;holder.replaceChildren();
  const approved=f.quotes.find(q=>q.status==="autorizada"),charge=f.charge;
- const paid=f.payments.filter(p=>!p.reversed_at).reduce((t,p)=>t+Number(p.amount_cents),0),due=charge?.total_cents??approved?.total_cents;
- finMetrics(holder,[["Importe "+(charge?"final":"autorizado"),due==null?"Sin importe":moneyCents(due)],["Cobrado",moneyCents(paid)],["Saldo pendiente",due==null?"—":moneyCents(Number(due)-paid)]]);
- const canceled=selected?.status==="cancelada";
- const payments=crmSection(holder,"Pagos y anticipos");
- if(!canceled&&due!=null&&Number(due)>paid){const amount=finField(payments,"Importe a cobrar (MXN)","number",String((Number(due)-paid)/100)),method=finMethod(payments),note=finField(payments,"Referencia (opcional)","text");const key=crypto.randomUUID();payments.append(finButton("Registrar pago recibido",()=>{try{const value=finAmount(amount);if(value<=0)throw Error("El pago debe ser mayor a cero.");if(confirm("¿Confirmas que recibiste "+moneyCents(value)+"?"))void runOrderFin("pay",{key,amount_cents:value,method:method.value,note:note.value});}catch(e){finFeedback(holder,e.message,true);}},true));}
- if(!f.payments.length)payments.append(crmNode("p","crm-empty","Sin pagos registrados."));
- for(const p of f.payments){const card=crmNode("div","crm-bike");card.append(crmNode("strong","",moneyCents(p.amount_cents)+" · "+p.method+(p.reversed_at?" · Revertido":"")),crmNode("p","crm-empty",new Date(p.created_at).toLocaleString("es-MX")+(p.note?" · "+p.note:"")));if(!p.reversed_at){card.append(finButton("Registrar devolución / reversión",()=>{const note=prompt("Motivo de la devolución o reversión:");if(note&&note.trim().length>=3&&confirm("¿Confirmas que se revirtió o devolvió este pago?"))void runOrderFin("reverse",{payment_id:p.id,note});}));}payments.append(card);}
+ const paid=f.payments.filter(p=>!p.reversed_at).reduce((t,p)=>t+Number(p.amount_cents),0),due=charge?.total_cents??approved?.total_cents,balance=due==null?0:Number(due)-paid;
+ const hero=crmNode("div","cash-balance");hero.append(crmNode("span","","Saldo pendiente"),crmNode("strong","",due==null?"Sin importe":moneyCents(balance)));holder.append(hero);
+ finMetrics(holder,[["Total "+(charge?"final":"autorizado"),due==null?"—":moneyCents(due)],["Cobrado",moneyCents(paid)]]);
+ if(selected.status!=="cancelada"&&balance>0){
+ const form=crmNode("section","cash-action-form");holder.append(form);const amount=finField(form,"Importe a cobrar (MXN)","number",String(balance/100)),method=finMethod(form);
+ const tender=crmNode("div","cash-tender");form.append(tender);const received=finField(tender,"Efectivo recibido (MXN)","number",String(balance/100)),quick=crmNode("div","crm-actions");
+ for(const label of ["Exacto","$200","$500","$1,000"]){quick.append(finButton(label,()=>{received.value=label==="Exacto"?amount.value:label.replace(/[$,]/g,"");update();}));}tender.append(quick);
+ const change=crmNode("div","cash-balance");tender.append(change);const note=finField(form,"Referencia (opcional)","text"),key=crypto.randomUUID();
+ const submit=finButton("Confirmar cobro",()=>{try{const value=finAmount(amount);if(value<=0||value>balance)throw Error("El importe debe estar entre cero y el saldo pendiente.");const cash=method.value==="efectivo",r=cash?finAmount(received):null;if(cash&&r<value)throw Error("El efectivo recibido no cubre el pago.");if(confirm("¿Confirmas el cobro de "+moneyCents(value)+(cash?" y el cambio de "+moneyCents(r-value):"")+"?"))void runOrderFin("pay",{key,amount_cents:value,method:method.value,note:note.value,received_cents:r});}catch(e){finFeedback(holder,e.message,true);}},true);form.append(submit);
+ function update(){tender.hidden=method.value!=="efectivo";try{const a=finAmount(amount),r=tender.hidden?a:finAmount(received);change.replaceChildren(crmNode("span","",r>=a?"Cambio a entregar":"Efectivo faltante"),crmNode("strong",r>=a?"cash-positive":"cash-negative",moneyCents(Math.abs(r-a))));submit.disabled=a<=0||a>balance||r<a;submit.textContent="Confirmar cobro · "+moneyCents(a);}catch{change.textContent="Introduce un importe válido.";submit.disabled=true;}}
+ amount.addEventListener("input",update);received.addEventListener("input",update);method.addEventListener("change",update);update();
+ }
+ const details=crmNode("details","cash-history-row");details.append(crmNode("summary","","Pagos registrados · "+f.payments.length));holder.append(details);if(!f.payments.length)details.append(crmNode("p","crm-empty","Sin pagos registrados."));
+ for(const p of f.payments){const card=crmNode("div","crm-bike");card.append(crmNode("strong","",moneyCents(p.amount_cents)+" · "+p.method+(p.reversed_at?" · Revertido":"")),crmNode("p","crm-empty",new Date(p.created_at).toLocaleString("es-MX")+(p.note?" · "+p.note:"")));if(p.received_cents!=null)card.append(crmNode("p","crm-empty","Recibido "+moneyCents(p.received_cents)+" · Cambio "+moneyCents(p.change_cents)));card.append(finButton("Descargar comprobante",()=>void downloadPaymentReceipt(p,selected)));if(!p.reversed_at)card.append(finButton("Registrar devolución",()=>{const note=prompt("Motivo de la devolución:");if(note&&note.trim().length>=3&&confirm("¿Confirmas que se devolvió este pago?"))void runOrderFin("reverse",{payment_id:p.id,note});}));details.append(card);}
 }
 async function runCash(action,data){
  if(cashBusy||!cashVisible())return;cashBusy=true;const holder=$("cashContent"),user=currentUser,controls=[...holder.querySelectorAll("button,input,select")];controls.forEach(x=>x.disabled=true);
@@ -2763,12 +2777,24 @@ function cashForm(panel,title,build){
  build(panel);
  panel.scrollIntoView({block:"nearest"});
 }
+async function cashActivity(session,staff){
+ const moves=await fetchFinanceRows("tf_cash_movements","*,payment:tf_payments(request_id,order:tf_requests(folio))",q=>q.eq("session_id",session.id));
+ moves.sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
+ let balance=Number(session.opening_cents);
+ const actor=id=>staff.get(id)||("Usuario "+String(id||"").slice(0,8));
+ const events=[{id:session.id+"-open",kind:"apertura",method:"efectivo",amount_cents:balance,note:session.opening_note||"Fondo inicial",created_at:session.opened_at,actor:actor(session.opened_by),after:balance}];
+ for(const m of moves){if(m.method==="efectivo")balance+=(["cobro","ingreso"].includes(m.kind)?1:-1)*Number(m.amount_cents);events.push({...m,actor:actor(m.created_by),folio:m.payment?.order?.folio,after:balance});}
+ if(session.closed_at)events.push({id:session.id+"-close",kind:"cierre",method:"efectivo",amount_cents:session.counted_cents,note:session.closing_note||"Arqueo confirmado",created_at:session.closed_at,actor:actor(session.closed_by),after:session.retained_cents});
+ return {moves,events:events.reverse()};
+}
 function cashMovementRow(m){
- const row=crmNode("div","cash-movement"),copy=crmNode("div","cash-movement-copy");
- const labels={cobro:"Cobro",reversion:"Devolución",egreso:"Salida",ingreso:"Entrada"};
+ const row=crmNode("details","cash-history-row cash-event"),summary=crmNode("summary","cash-movement"),copy=crmNode("span","cash-movement-copy");
+ const labels={cobro:"Cobro",reversion:"Devolución",egreso:"Salida",ingreso:"Entrada",apertura:"Apertura",cierre:"Cierre"};
  const methods={efectivo:"Efectivo",transferencia:"Transferencia",tarjeta:"Tarjeta"};
- copy.append(crmNode("strong","",m.note||labels[m.kind]||m.kind),crmNode("small","",(labels[m.kind]||m.kind)+" · "+(methods[m.method]||m.method)+" · "+new Date(m.created_at).toLocaleString("es-MX",{timeZone:"America/Mexico_City",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})));
- const positive=["cobro","ingreso"].includes(m.kind);row.append(copy,crmNode("strong",positive?"cash-positive":"cash-negative",(positive?"+":"−")+moneyCents(m.amount_cents)));return row;
+ const label=labels[m.kind]||m.kind;copy.append(crmNode("strong","",label+(m.folio?" · "+m.folio:"")),crmNode("small","",(m.note?m.note+" · ":"")+(methods[m.method]||m.method)+" · "+new Date(m.created_at).toLocaleString("es-MX",{timeZone:"America/Mexico_City",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})));
+ const positive=["cobro","ingreso"].includes(m.kind),neutral=["apertura","cierre"].includes(m.kind);
+ summary.append(copy,crmNode("strong",neutral?"":positive?"cash-positive":"cash-negative",(neutral?"":positive?"+":"−")+moneyCents(m.amount_cents)));row.append(summary);
+ finMetrics(row,[["Responsable",m.actor||"—"],["Referencia",m.folio||m.payment_id?.slice(0,8)||m.id.slice(0,8)],["Efectivo después",m.after==null?"No registrado":moneyCents(m.after)]]);return row;
 }
 async function loadCash(){
  const holder=$("cashContent"),v=++cashVersion,user=currentUser;holder.textContent="Consultando caja…";
@@ -2777,15 +2803,16 @@ async function loadCash(){
  const [open,history]=await Promise.all([db.from("tf_cash_sessions").select("*").is("closed_at",null).maybeSingle(),db.from("tf_cash_sessions").select("*").not("closed_at","is",null).order("closed_at",{ascending:false}).limit(30)]);
  if(open.error||history.error)throw open.error||history.error;if(!active())return;
  const session=open.data;
- let moves=[],truncated=false;
- if(session){const {data,error}=await db.from("tf_cash_movements").select("*").eq("session_id",session.id).order("created_at",{ascending:false}).limit(1000);if(error)throw error;if(!active())return;moves=data;truncated=moves.length===1000;}
+ const staffResult=await db.from("tf_staff").select("user_id,username");if(!active())return;const staff=new Map((staffResult.data||[]).map(x=>[x.user_id,x.username||"Usuario "+x.user_id.slice(0,8)]));
+ let moves=[],events=[],truncated=false;
+ if(session){const data=await cashActivity(session,staff);if(!active())return;moves=data.moves;events=data.events;}
  const sum=(filter)=>moves.filter(filter).reduce((a,m)=>a+Number(m.amount_cents),0);
  const cash=m=>m.method==="efectivo";
  const entries=sum(m=>cash(m)&&m.kind==="ingreso"),exits=sum(m=>cash(m)&&m.kind==="egreso"),payments=sum(m=>cash(m)&&m.kind==="cobro")-sum(m=>cash(m)&&m.kind==="reversion");
  const expected=Number(session?.opening_cents||0)+entries-exits+payments;
  holder.replaceChildren();
  const status=crmNode("div","cash-status");status.append(crmNode("span",session?"cash-dot is-open":"cash-dot"),crmNode("strong","",session?"Caja abierta":"Caja cerrada"));if(session)status.append(crmNode("small","",new Date(session.opened_at).toLocaleString("es-MX",{timeZone:"America/Mexico_City",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})));holder.append(status);
- const balance=crmNode("div","cash-balance");balance.append(crmNode("span","",session?"Efectivo esperado en caja":"Efectivo en caja"),crmNode("strong","",session?(truncated?"No disponible":moneyCents(expected)):"—"));
+ const balance=crmNode("div","cash-balance");balance.append(crmNode("span","",session?"Efectivo esperado en caja":"Efectivo en caja"),crmNode("strong","",session?(truncated?"No disponible":moneyCents(expected)):(history.data[0]?.retained_cents==null?"—":moneyCents(history.data[0].retained_cents))));
  if(session&&!truncated){const details=crmNode("details","cash-breakdown");details.append(crmNode("summary","","Ver desglose"));finMetrics(details,[["Fondo inicial",moneyCents(session.opening_cents)],["Cobros en efectivo",moneyCents(payments)],["Entradas",moneyCents(entries)],["Salidas",moneyCents(exits)]]);balance.append(details);}
  if(truncated)balance.append(crmNode("p","crm-empty","Hay más movimientos que los mostrados. El arqueo se calcula en el servidor."));holder.append(balance);
  const actions=crmNode("div","cash-action-grid"),form=crmNode("section","cash-action-form");form.hidden=true;
@@ -2793,27 +2820,30 @@ async function loadCash(){
  actions.append(finButton("Cobrar servicio",()=>switchFinanceView("sales"),true));
  for(const [action,title] of [["cash_income","Entrada"],["cash_expense","Salida"]]){
  actions.append(finButton(title,()=>cashForm(form,title+" de dinero",box=>{
- const amount=finField(box,"Importe (MXN)"),method=finMethod(box),note=finField(box,"Motivo","text");const key=crypto.randomUUID();
- box.append(finButton("Confirmar "+title.toLowerCase(),()=>{try{const cents=finAmount(amount);if(cents<=0||note.value.trim().length<2)throw Error("Completa importe y motivo.");if(confirm("¿Registrar "+title.toLowerCase()+" de "+moneyCents(cents)+"?"))void runCash(action,{session_id:session.id,key,amount_cents:cents,method:method.value,note:note.value.trim()});}catch(e){finFeedback(form,e.message,true);}},true));
+ const amount=finField(box,"Importe en efectivo (MXN)"),note=finField(box,"Motivo","text");const key=crypto.randomUUID();
+ box.append(finButton("Confirmar "+title.toLowerCase(),()=>{try{const cents=finAmount(amount);if(cents<=0||note.value.trim().length<2)throw Error("Completa importe y motivo.");if(confirm("¿Registrar "+title.toLowerCase()+" de "+moneyCents(cents)+"?"))void runCash(action,{session_id:session.id,key,amount_cents:cents,method:"efectivo",note:note.value.trim()});}catch(e){finFeedback(form,e.message,true);}},true));
  })));
  }
  actions.append(finButton("Cerrar caja",()=>cashForm(form,"Arqueo y cierre",box=>{
  if(!truncated)finMetrics(box,[["Efectivo esperado",moneyCents(expected)]]);
- const count=finField(box,"Efectivo contado (MXN)"),diff=crmNode("p","cash-difference","");box.append(diff);count.addEventListener("input",()=>{try{diff.textContent=truncated?"La diferencia se calculará al cerrar.":"Diferencia: "+moneyCents(finAmount(count)-expected);}catch{diff.textContent="";}});
- const note=finField(box,"Observaciones (opcional)","text");box.append(finButton("Confirmar cierre",()=>{try{const cents=finAmount(count);if(confirm("¿Cerrar caja con "+moneyCents(cents)+" de efectivo contado?"))void runCash("cash_close",{session_id:session.id,amount_cents:cents,note:note.value});}catch(e){finFeedback(form,e.message,true);}},true));
+ const count=finField(box,"Efectivo contado (MXN)"),diff=crmNode("p","cash-difference","");box.append(diff);
+ const retained=finField(box,"Dejar en caja para próxima apertura (MXN)"),withdrawal=crmNode("p","cash-difference","");box.append(withdrawal);const note=finField(box,"Motivo de diferencia / observaciones","text");
+ function update(){try{const a=finAmount(count);diff.textContent=truncated?"La diferencia se verificará en el servidor.":"Diferencia: "+moneyCents(a-expected);if(!retained.dataset.edited)retained.value=count.value;const k=finAmount(retained);withdrawal.textContent=k<=a?"Retirar: "+moneyCents(a-k):"El fondo no puede superar el efectivo contado.";}catch{withdrawal.textContent="Completa el conteo y fondo retenido.";}}
+ retained.addEventListener("input",()=>{retained.dataset.edited="1";update();});count.addEventListener("input",update);
+ box.append(finButton("Confirmar cierre",()=>{try{const cents=finAmount(count),keep=finAmount(retained);if(keep>cents)throw Error("El fondo retenido no puede superar lo contado.");if((truncated||cents!==expected)&&note.value.trim().length<3)throw Error("Explica la diferencia de arqueo.");if(confirm("¿Cerrar caja? Contado: "+moneyCents(cents)+" · Retenido: "+moneyCents(keep)+" · Retirado: "+moneyCents(cents-keep)))void runCash("cash_close",{session_id:session.id,amount_cents:cents,retained_cents:keep,...(!truncated?{expected_cents:expected}:{}),note:note.value});}catch(e){finFeedback(form,e.message,true);}},true));
  })));
  }else{
- actions.append(finButton("Abrir caja",()=>cashForm(form,"Abrir caja",box=>{const amount=finField(box,"Fondo inicial en efectivo (MXN)","number","0");box.append(finButton("Confirmar apertura",()=>{try{void runCash("cash_open",{amount_cents:finAmount(amount)});}catch(e){finFeedback(form,e.message,true);}},true));}),true));
+ actions.append(finButton("Abrir caja",()=>cashForm(form,"Abrir caja",box=>{const previous=history.data[0]?.retained_cents;box.append(crmNode("p","crm-empty",previous==null?"Indica el efectivo que hay físicamente en caja.":"Fondo sugerido del último cierre: "+moneyCents(previous)));const amount=finField(box,"Fondo inicial en efectivo (MXN)","number",String(Number(previous??0)/100)),note=finField(box,"Motivo del cambio","text");note.parentElement.hidden=true;amount.addEventListener("input",()=>{try{note.parentElement.hidden=previous==null||finAmount(amount)===Number(previous);}catch{}});box.append(finButton("Confirmar apertura",()=>{try{const cents=finAmount(amount);if(previous!=null&&cents!==Number(previous)&&note.value.trim().length<3)throw Error("Explica por qué cambió el fondo.");void runCash("cash_open",{amount_cents:cents,note:note.value});}catch(e){finFeedback(form,e.message,true);}},true));}),true));
  }
 
  holder.append(actions,form);
  const activity=crmNode("section","cash-activity"),activityHead=crmNode("div","cash-section-head");activityHead.append(crmNode("h3","","Actividad"),finButton("Historial",()=>{if(cashBusy)return;const already=!historyPanel.hidden;historyPanel.hidden=already;if(!already)historyPanel.scrollIntoView({block:"nearest"});}));activity.append(activityHead);
- if(!moves.length)activity.append(crmNode("p","crm-empty",session?"Sin movimientos en esta caja.":"Abre la caja para registrar movimientos."));
- for(const m of moves.slice(0,5))activity.append(cashMovementRow(m));
- if(moves.length>5){const more=crmNode("details","cash-more");more.append(crmNode("summary","","Ver más movimientos"));for(const m of moves.slice(5,100))more.append(cashMovementRow(m));if(moves.length>100)more.append(crmNode("p","crm-empty","Se muestran los 100 movimientos más recientes."));activity.append(more);}holder.append(activity);
+ if(!events.length)activity.append(crmNode("p","crm-empty","Abre la caja para registrar movimientos."));
+ for(const m of events.slice(0,5))activity.append(cashMovementRow(m));
+ if(events.length>5){const more=crmNode("details","cash-more");more.append(crmNode("summary","","Ver más movimientos"));let offset=5;const next=finButton("Cargar más",()=>{next.remove();append();});function append(){for(const m of events.slice(offset,offset+50))more.append(cashMovementRow(m));offset+=50;if(offset<events.length)more.append(next);}append();activity.append(more);}holder.append(activity);
  const historyPanel=crmNode("section","cash-action-form");historyPanel.hidden=true;historyPanel.append(crmNode("h3","","Historial de cierres"));
  if(!history.data.length)historyPanel.append(crmNode("p","crm-empty","Aún no hay cierres registrados."));
- for(const old of history.data){const item=crmNode("details","cash-history-row");item.append(crmNode("summary","",new Date(old.closed_at).toLocaleString("es-MX",{timeZone:"America/Mexico_City"})+" · "+moneyCents(old.counted_cents)));finMetrics(item,[["Esperado",moneyCents(old.expected_cents)],["Contado",moneyCents(old.counted_cents)],["Diferencia",moneyCents(Number(old.counted_cents)-Number(old.expected_cents))]]);if(old.closing_note)item.append(crmNode("p","crm-empty",old.closing_note));const btn=finButton("Consultar movimientos",async()=>{btn.disabled=true;try{const {data,error}=await db.from("tf_cash_movements").select("*").eq("session_id",old.id).order("created_at",{ascending:false}).limit(100);if(error)throw error;if(!active()||!item.isConnected)return;btn.remove();for(const m of data)item.append(cashMovementRow(m));if(!data.length)item.append(crmNode("p","crm-empty","Sin movimientos."));if(data.length===100)item.append(crmNode("p","crm-empty","Se muestran hasta 100 movimientos."));}catch{if(active()){btn.disabled=false;finFeedback(item,"No se pudo consultar el historial.",true);}}});item.append(btn);historyPanel.append(item);}holder.append(historyPanel);
+ for(const old of history.data){const item=crmNode("details","cash-history-row");item.append(crmNode("summary","",new Date(old.closed_at).toLocaleString("es-MX",{timeZone:"America/Mexico_City"})+" · "+moneyCents(old.counted_cents)));finMetrics(item,[["Esperado",moneyCents(old.expected_cents)],["Contado",moneyCents(old.counted_cents)],["Diferencia",moneyCents(Number(old.counted_cents)-Number(old.expected_cents))],["Retenido",old.retained_cents==null?"No registrado":moneyCents(old.retained_cents)],["Retirado",old.withdrawn_cents==null?"No registrado":moneyCents(old.withdrawn_cents)]]);if(old.closing_note)item.append(crmNode("p","crm-empty",old.closing_note));const btn=finButton("Consultar movimientos",async()=>{btn.disabled=true;try{const {events}=await cashActivity(old,staff);if(!active()||!item.isConnected)return;btn.remove();let offset=0;const more=finButton("Cargar más",()=>{more.remove();append();});function append(){for(const m of events.slice(offset,offset+50))item.append(cashMovementRow(m));offset+=50;if(offset<events.length)item.append(more);}append();}catch{if(active()){btn.disabled=false;finFeedback(item,"No se pudo consultar el historial.",true);}}});item.append(btn);historyPanel.append(item);}holder.append(historyPanel);
  }catch(e){if(active()){holder.replaceChildren(crmNode("p","fin-feedback is-error","No se pudo consultar la caja. "+(e?.message||"")),finButton("Reintentar",loadCash));}}
 }
 $("financeCashTab").addEventListener("click",()=>switchFinanceView("cash"));
