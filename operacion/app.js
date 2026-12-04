@@ -171,6 +171,7 @@ async function enter() {
   if (!(await hasAccess())) return false;
   $("gate").hidden = true;
   $("workspace").hidden = false;
+  document.documentElement.classList.add("ops-signed-in");
   $("signout").hidden = false;
   $("accountMenu").hidden = false;
   $("restartTour").hidden = false;
@@ -203,6 +204,7 @@ function leave() {
   if(!$("customersSection").hidden){document.querySelector('[data-tab="orders"]').click();}
   $("gate").hidden = false;
   $("workspace").hidden = true;
+  document.documentElement.classList.remove("ops-signed-in");
   $("signout").hidden = true;
   $("accountMenu").hidden = true;
   $("accountMenu").open = false;
