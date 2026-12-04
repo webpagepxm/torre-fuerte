@@ -520,6 +520,7 @@ async function loadRecords() {
     records = data || [];
     recordsLoaded = true;
     recordsFailed = false;
+    if(!$("customersSection").hidden) renderUnlinkedCustomerOrders();
     renderActivity();
     renderMobileOrders();
     renderGrid();
@@ -1248,11 +1249,14 @@ document.querySelectorAll("[data-tab]").forEach((button) =>
       b.tabIndex = b === button ? 0 : -1;
     });
     $("workspaceViewName").textContent =
-      button.dataset.tab === "orders" ? "Órdenes" : "Calendario";
+      ({orders:"Órdenes",calendar:"Calendario",customers:"Clientes"})[button.dataset.tab];
     document.querySelector(".activity-summary").hidden =
       button.dataset.tab !== "orders";
     $("ordersSection").hidden = button.dataset.tab !== "orders";
     $("calendarSection").hidden = button.dataset.tab !== "calendar";
+    $("customersSection").hidden = button.dataset.tab !== "customers";
+    if(button.dataset.tab==="customers") void loadCustomerTab();
+    else clearCustomerTab();
     if (button.dataset.tab === "calendar") {
       calendar?.updateSize();
       renderCalendar();
@@ -1263,14 +1267,9 @@ document.querySelectorAll('[role="tab"]').forEach((tab) =>
   tab.addEventListener("keydown", (event) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const next =
-      event.key === "Home"
-        ? $("ordersTab")
-        : event.key === "End"
-          ? $("calendarTab")
-          : tab.id === "ordersTab"
-            ? $("calendarTab")
-            : $("ordersTab");
+    const tabs=Array.from(document.querySelectorAll('[data-tab]'));
+    const i=tabs.indexOf(tab);
+    const next=tabs[event.key==="Home"?0:event.key==="End"?tabs.length-1:(i+(event.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length];
     next.click();
     next.focus();
   }),
@@ -1431,6 +1430,82 @@ function customerNameKey(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("es").replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
 let directoryBusy=false;
+let customerTabVersion=0,customerProfileVersion=0,customerTabRows=[],customerTabMotos=[],customerTabOrders=[],newOrderIdentity=null;
+function clearCustomerTab(){
+  ++customerTabVersion;++customerProfileVersion;
+  customerTabRows=[];customerTabMotos=[];customerTabOrders=[];
+  $("customerList").replaceChildren();$("customerProfile").replaceChildren();$("customerProfile").hidden=true;
+  $("unlinkedCustomerOrders").replaceChildren();$("customerListStatus").textContent="";
+  $("customerSearch").value="";$("customerFilter").value="";
+}
+function customerButton(label,action){
+  const b=document.createElement("button");b.type="button";b.className="day-order";b.textContent=label;b.addEventListener("click",action);return b;
+}
+async function loadCustomerTab(){
+  const v=++customerTabVersion,user=currentUser;
+  $("customerListStatus").textContent="Cargando clientes…";
+  $("customerList").replaceChildren();$("customerProfile").hidden=true;++customerProfileVersion;
+  try{
+    const [c,m,o]=await Promise.all([
+      db.from("tf_customers").select("id,full_name,phone,phone_key").order("full_name").limit(1000),
+      db.from("tf_motorcycles").select("id,customer_id,model,model_year,plate").limit(1000),
+      db.from("tf_requests").select("id,customer_id,folio,motorcycle,service,status").not("customer_id","is",null).order("created_at",{ascending:false}).limit(1000)
+    ]);
+    if(v!==customerTabVersion||user!==currentUser||$("customersSection").hidden)return;
+    if(c.error||m.error||o.error)throw c.error||m.error||o.error;
+    customerTabRows=c.data;customerTabMotos=m.data;customerTabOrders=o.data;
+    renderCustomerTab();renderUnlinkedCustomerOrders();
+  }catch{if(v===customerTabVersion&&user===currentUser)$("customerListStatus").textContent="No pudimos consultar clientes. Vuelve a abrir la pestaña para reintentar.";}
+}
+function renderUnlinkedCustomerOrders(){
+  const holder=$("unlinkedCustomerOrders");holder.replaceChildren();
+  const rows=records.filter(r=>!r.customer_id);
+  if(!rows.length){holder.textContent=recordsLoaded?"No hay órdenes sin vincular en la lista cargada.":"Cargando órdenes…";return;}
+  const p=document.createElement("p");p.textContent=rows.length+" orden(es) sin vincular"+(rows.length>30?" · primeras 30":"");holder.append(p);
+  for(const r of rows.slice(0,30))holder.append(customerButton(r.folio+" · "+r.client_name+" · "+r.motorcycle,()=>openOrder(r.id)));
+}
+function renderCustomerTab(){
+  const term=customerNameKey($("customerSearch").value),digits=$("customerSearch").value.replace(/\D/g,""),filter=$("customerFilter").value;
+  const holder=$("customerList");holder.replaceChildren();
+  const rows=customerTabRows.map(c=>{
+    const motos=customerTabMotos.filter(m=>m.customer_id===c.id),orders=customerTabOrders.filter(o=>o.customer_id===c.id);
+    const duplicate=customerTabRows.some(x=>x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name)));
+    return {c,motos,orders,duplicate,repeat:orders.filter(o=>o.status==="entregada").length>=2};
+  });
+  const visible=rows.filter(x=>(!term||customerNameKey([x.c.full_name,x.c.phone,...x.motos.map(m=>m.model+" "+(m.plate||""))].join(" ")).includes(term)||(digits.length>=3&&x.c.phone_key.includes(digits)))&&(!filter||(filter==="repeat"?x.repeat:x.duplicate)));
+  $("customerListStatus").textContent=visible.length+" de "+rows.length+" clientes cargados · "+rows.filter(x=>x.repeat).length+" recurrentes · "+rows.filter(x=>x.duplicate).length+" por revisar"+([customerTabRows,customerTabMotos,customerTabOrders].some(a=>a.length>=1000)?" · listado limitado a 1000 registros por consulta":"");
+  if(!visible.length){holder.textContent=rows.length?"No hay coincidencias.":"Todavía no hay clientes vinculados. Abre una orden sin expediente para registrar el primero.";return;}
+  for(const x of visible)holder.append(customerButton(x.c.full_name+" · "+x.c.phone+" · "+x.orders.length+" órdenes"+(x.repeat?" · Recurrente":"")+(x.duplicate?" · Revisar duplicado":""),()=>openCustomerProfile(x.c)));
+}
+async function openCustomerProfile(c){
+  const v=++customerProfileVersion,user=currentUser,holder=$("customerProfile");holder.hidden=false;holder.textContent="Cargando expediente…";
+  try{
+    const [m,o]=await Promise.all([db.from("tf_motorcycles").select("id,customer_id,model,model_year,plate").eq("customer_id",c.id).limit(100),db.from("tf_requests").select("id,folio,motorcycle,service,status").eq("customer_id",c.id).order("created_at",{ascending:false}).limit(50)]);
+    if(v!==customerProfileVersion||user!==currentUser||$("customersSection").hidden)return;
+    if(m.error||o.error)throw m.error||o.error;
+    holder.replaceChildren();const title=document.createElement("h3");title.textContent=c.full_name;holder.append(title);
+    textRow(holder,"Teléfono",c.phone);textRow(holder,"ID",c.id.slice(0,8).toUpperCase());
+    const phone=customerPhoneKey(c.phone);if(phone){const wa=document.createElement("a");wa.className="jump-link";wa.textContent="Contactar por WhatsApp";wa.href="https://wa.me/"+(phone.length===10?"52"+phone:phone);wa.target="_blank";wa.rel="noopener noreferrer";holder.append(wa);}
+    for(const other of customerTabRows.filter(x=>x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name))))textRow(holder,"Posible duplicado",other.full_name+" · "+other.phone);
+    textRow(holder,"Motocicletas",String(m.data.length)+(m.data.length===100?"+":""));
+    for(const bike of m.data){textRow(holder,"Moto",bike.model+(bike.model_year?" · "+bike.model_year:"")+(bike.plate?" · "+bike.plate:""));holder.append(customerButton("Nuevo servicio · "+bike.model,()=>startCustomerService(c,bike)));}
+    textRow(holder,"Historial",o.data.length===50?"50 órdenes recientes":o.data.length+" órdenes");
+    for(const r of o.data){holder.append(customerButton(r.folio+" · "+r.service+" · "+(states[r.status]||r.status),async()=>{if(!records.some(x=>x.id===r.id)){const {data,error}=await db.from("tf_requests").select("*").eq("id",r.id).single();if(error||!data||user!==currentUser)return;records.push(data);}openOrder(r.id);}));}
+    holder.scrollIntoView({block:"nearest"});
+  }catch{if(v===customerProfileVersion&&user===currentUser)holder.textContent="No pudimos abrir el expediente.";}
+}
+function startCustomerService(c,bike){
+  $("newOrder").click();
+  if(!$("newDialog").open)return;
+  const f=$("newForm").elements;
+  f.namedItem("client_name").value=c.full_name;f.namedItem("client_phone").value=c.phone;
+  f.namedItem("motorcycle").value=bike.model;f.namedItem("motorcycle_year").value=bike.model_year||"";
+  newOrderIdentity={customer_id:c.id,motorcycle_id:bike.id};
+  for(const name of ["client_name","client_phone","motorcycle","motorcycle_year"])f.namedItem(name).readOnly=true;
+  $("customerMatches").hidden=true;
+}
+$("customerSearch").addEventListener("input",renderCustomerTab);
+$("customerFilter").addEventListener("change",renderCustomerTab);
 function customerNameSimilar(a,b) {
   a=customerNameKey(a); b=customerNameKey(b);
   if(a===b) return a.length>=4;
@@ -1566,6 +1641,8 @@ function renderCustomerMatches() {
 }
 $("newForm").elements.namedItem("client_phone").addEventListener("input",renderCustomerMatches);
 $("newOrder").addEventListener("click", () => {
+  newOrderIdentity=null;
+  for(const name of ["client_name","client_phone","motorcycle","motorcycle_year"])$("newForm").elements.namedItem(name).readOnly=false;
   $("customerMatches").hidden=true;
   showOrderFeedback("newMessage", "");
   $("newForm").reset();
@@ -1614,6 +1691,7 @@ $("newForm").addEventListener("submit", async (e) => {
     ...fields,
     client_phone: phone,
     source: "manual",
+    ...(newOrderIdentity||{}),
     motorcycle_year: fields.motorcycle_year
       ? Number(fields.motorcycle_year)
       : null,
@@ -1633,6 +1711,7 @@ $("newForm").addEventListener("submit", async (e) => {
     $("newDialog").close();
     await loadRecords();
     message("Orden " + data.folio + " guardada.");
+    if(!$("customersSection").hidden)void loadCustomerTab();
     await openOrder(data.id);
   } catch {
     showOrderFeedback(
