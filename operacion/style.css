@@ -2884,3 +2884,53 @@ dialog::backdrop {
 
 .customer-row.customer-delete { color:var(--error-ink); border-color:#eccdcd; }
 .customer-row.customer-delete:hover { background:var(--error-bg); border-color:#d9a5a5; }
+
+/* CRM: lectura rápida, detalle por secciones y acciones táctiles. */
+.crm-workspace { display:grid; gap:20px; align-items:start; min-width:0; }
+@media(min-width:1100px){.crm-workspace:has(#customerProfile:not([hidden])){grid-template-columns:minmax(240px, .8fr) minmax(0, 1.5fr);}}
+.crm-workspace .customer-list { align-content:start; }
+.customer-row-body strong { font-size:15px; font-weight:600; line-height:1.4; }
+.customer-row-body small { font-size:13px; font-weight:400; line-height:1.45; }
+.customer-row[aria-current="true"] { border-color:var(--red); background:var(--confirmed-bg); }
+#customerProfile { margin:0; padding:22px; gap:16px; background:var(--white); scroll-margin-top:92px; }
+.crm-profile-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.crm-identity { min-width:0; }
+.crm-eyebrow { display:block; font-size:12px; color:var(--muted); font-weight:500; margin-bottom:4px; }
+#customerProfile .crm-name { font-size:clamp(22px,2.4vw,28px); font-weight:650; line-height:1.2; letter-spacing:-.025em; overflow-wrap:anywhere; margin:0; }
+.crm-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:12px 20px; margin:0; }
+.crm-field { min-width:0; }
+.crm-field dt { color:var(--muted); font-size:12px; font-weight:500; line-height:1.4; margin-bottom:4px; }
+.crm-field dd { margin:0; font-size:15px; font-weight:500; line-height:1.5; overflow-wrap:anywhere; white-space:pre-wrap; }
+.crm-status { display:inline-block; font-size:12px; color:var(--muted); background:var(--raised); border-radius:6px; padding:3px 8px; margin-top:6px; }
+.crm-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.crm-action { display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:var(--radius); padding:9px 14px; min-height:44px; font-size:14px; line-height:1.35; font-weight:600; background:var(--white); color:var(--ink); text-align:center; }
+.crm-action:hover { background:var(--paper); border-color:var(--field-line); }
+.crm-action.crm-close { flex:none; width:44px; padding:0; font-size:24px; font-weight:400; color:var(--muted); }
+.crm-action.crm-whatsapp { background:var(--positive-bg); color:var(--positive-ink); border-color:#cee4d8; }
+.crm-action.crm-accent { background:var(--red); color:var(--white); border-color:var(--red); }
+.crm-action.crm-accent:hover { background:var(--red-hover); }
+.crm-action.crm-quiet { color:var(--muted); border-color:transparent; }
+.crm-action.crm-danger { color:var(--error-ink); border-color:#eccdcd; }
+.crm-action.crm-danger:hover { background:var(--error-bg); border-color:#d9a5a5; }
+.crm-section { border-top:1px solid var(--line); padding-top:16px; display:grid; gap:12px; min-width:0; }
+.crm-section-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.crm-section-head h4 { font-size:16px; line-height:1.4; font-weight:600; margin:0; }
+.crm-section-head .crm-action { margin-left:auto; }
+.crm-count { font-size:12px; font-weight:600; color:var(--muted); background:var(--raised); border-radius:6px; padding:3px 8px; }
+#customerProfile .crm-empty { font-size:14px; color:var(--muted); line-height:1.5; margin:0; }
+.crm-bike { display:grid; gap:12px; padding:14px; border:1px solid var(--line); border-radius:var(--radius); min-width:0; }
+.crm-bike h5 { font-size:15px; font-weight:600; line-height:1.4; margin:0; overflow-wrap:anywhere; }
+.crm-bike-info p { font-size:13px; color:var(--muted); line-height:1.45; margin-top:4px; }
+.crm-profile-footer { border-top:1px solid var(--line); padding-top:16px; display:flex; justify-content:flex-end; }
+#crmMergeComparison p { line-height:1.55; }
+#customerExtra { margin:0 20px 16px; }
+#customerExtra .formgrid { padding:12px 0 0; }
+@media(max-width:760px){
+ #customerProfile { padding:16px; gap:14px; }
+ .crm-workspace:has(#customerProfile:not([hidden])) #customerProfile { grid-row:1; }
+ .crm-section-head .crm-action { margin-left:auto; }
+ .crm-actions .crm-action { flex:1 1 auto; }
+ .crm-field dd { font-size:15px; }
+ #customerExtra { margin:0 16px 16px; }
+}
+@media(max-width:360px){.crm-section-head .crm-action { margin-left:0; width:100%; }.crm-fields{grid-template-columns:1fr;}}
