@@ -21,7 +21,7 @@
       rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=v2-caja-titulos-6" />
+    <link rel="stylesheet" href="./style.css?v=pilot-comanda-1" />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=v2-caja-titulos-6"></script>
+    <script type="module" src="./app.js?v=pilot-comanda-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -723,6 +723,14 @@
         </button>
       </div>
       <div class="dialogcontent">
+        <section id="manualTag" class="manual-tag" aria-labelledby="manualTagHeading" hidden>
+          <h3 id="manualTagHeading">Comanda manual</h3>
+          <div class="manual-tag-fields">
+            <div><span>Folio de la orden</span><strong id="manualTagFolio"></strong></div>
+            <div><span>Nombre del cliente</span><strong id="manualTagName"></strong></div>
+          </div>
+          <p>Escribe estos dos datos en la comanda de papel y colócala en la moto.</p>
+        </section>
         <div id="orderInfo" class="orderinfo"></div>
         <section class="order-editing identity-panel" aria-labelledby="customerDirectoryHeading">
           <h3 id="customerDirectoryHeading">Expediente del cliente</h3>
