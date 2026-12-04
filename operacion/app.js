@@ -1504,7 +1504,11 @@ async function openCustomerProfile(c){
     for(const [key,label] of Object.entries(labels))if(c[key])textRow(holder,label,choices[c[key]]||c[key]);
     const activeMerge=customerTabMerges.find(g=>g.source_id===c.id||g.target_id===c.id);
     if(!c.archived_at)holder.append(customerButton("Editar cliente",()=>openCustomerEditor(c)));
-    if(!activeMerge||activeMerge.target_id===c.id)holder.append(customerButton(c.archived_at?"Restaurar cliente":"Archivar cliente",()=>setCrmArchive(c,"customer",c.id,!c.archived_at)));
+    if(!activeMerge||activeMerge.target_id===c.id){
+      const remove=customerButton(c.archived_at?"Restaurar cliente":"Borrar cliente",()=>setCrmArchive(c,"customer",c.id,!c.archived_at));
+      if(!c.archived_at)remove.classList.add("customer-delete");
+      holder.append(remove);
+    }
     if(activeMerge){const other=customerTabRows.find(x=>x.id===(activeMerge.source_id===c.id?activeMerge.target_id:activeMerge.source_id));textRow(holder,"Expediente fusionado",other?.full_name||"Otro expediente");holder.append(customerButton("Deshacer fusión",()=>undoCrmMerge(c,activeMerge)));}
     const phone=customerPhoneKey(c.phone);if(phone){const wa=document.createElement("a");wa.className="jump-link";wa.textContent="Contactar por WhatsApp";wa.href="https://wa.me/"+(phone.length===10?"52"+phone:phone);wa.target="_blank";wa.rel="noopener noreferrer";holder.append(wa);}
     if(!c.archived_at&&!activeMerge)for(const other of customerTabRows.filter(x=>!x.archived_at&&x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name))))holder.append(customerButton("Comparar posible duplicado",()=>compareCrmMerge(c,other),other.full_name+" · "+other.phone,"Revisar"));
@@ -1558,9 +1562,10 @@ $("addBikeForm").addEventListener("submit",async e=>{
 });
 let crmActionBusy=false;
 async function setCrmArchive(c,kind,id,archived){
- if(crmActionBusy||!confirm(archived?"¿Archivar este registro? Se conservará su historial.":"¿Restaurar este registro?"))return;
+ const deletingCustomer=kind==="customer"&&archived;
+ if(crmActionBusy||!confirm(deletingCustomer?"¿Seguro que deseas borrar este cliente? Se conservará su historial.":archived?"¿Archivar este registro? Se conservará su historial.":"¿Restaurar este registro?"))return;
  crmActionBusy=true;const user=currentUser;
- try{const {error}=await db.rpc("tf_set_crm_archived",{p_kind:kind,p_id:id,p_archived:archived});if(error)throw error;if(user!==currentUser)return;await loadCustomerTab();if(user===currentUser)await openCustomerProfile(c);message(archived?"Registro archivado.":"Registro restaurado.");}
+ try{const {error}=await db.rpc("tf_set_crm_archived",{p_kind:kind,p_id:id,p_archived:archived});if(error)throw error;if(user!==currentUser)return;await loadCustomerTab();if(user!==currentUser)return;if(!deletingCustomer)await openCustomerProfile(c);message(deletingCustomer?"Cliente borrado del directorio activo.":archived?"Registro archivado.":"Registro restaurado.");}
  catch(e){if(user===currentUser)message(e?.message||"No se pudo actualizar el registro.",true);}finally{crmActionBusy=false;}
 }
 async function compareCrmMerge(target,source){
