@@ -1634,6 +1634,17 @@ function resetManualChoice(){
  manualChoice=null;$("manualIdentityReview").hidden=true;$("manualIdentityReview").replaceChildren();
 }
 function manualFingerprint(fields){return JSON.stringify([customerNameKey(fields.client_name),customerPhoneKey(fields.client_phone),customerNameKey(fields.motorcycle),String(fields.motorcycle_year||"")]);}
+function crmIdentityField(parent,title,control){
+ const label=document.createElement("label");label.className="identity-field";
+ const caption=document.createElement("span");caption.textContent=title;
+ label.append(caption,control);parent.append(label);
+}
+function crmIdentityConfirm(parent,copy){
+ const label=document.createElement("label");label.className="identity-confirm";
+ const check=document.createElement("input");check.type="checkbox";
+ const text=document.createElement("span");text.textContent=copy;
+ label.append(check,text);parent.append(label);return check;
+}
 async function resolveManualIdentity(fields){
  if(newOrderIdentity)return {...newOrderIdentity,shared:false};
  const fingerprint=manualFingerprint(fields);
@@ -1651,20 +1662,20 @@ async function resolveManualIdentity(fields){
  const knownBikes=new Map();
  for(const c of candidates){const option=new Option(c.full_name+" · "+c.phone+(c.archived_at?" · Archivado":""),c.id);option.disabled=!!c.archived_at;select.add(option);}
  if(!candidates.some(c=>c.phone_key===key&&customerNameKey(c.full_name)===customerNameKey(fields.client_name)))select.add(new Option("Crear cliente nuevo","new"));
- holder.append(select);
- const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta");moto.disabled=true;holder.append(moto);
- const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";label.append(check,document.createTextNode(" Confirmo que la selección corresponde a esta persona y motocicleta."));holder.append(label);
+ const grid=crmNode("div","identity-fields");holder.append(grid);crmIdentityField(grid,"Cliente",select);
+ const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta");moto.disabled=true;moto.add(new Option("Selecciona primero al cliente",""));crmIdentityField(grid,"Motocicleta",moto);
+ const check=crmIdentityConfirm(holder,"Confirmo que el cliente y la motocicleta son correctos.");
  let version=0;
  function update(){manualChoice={fingerprint,ready:!!select.value&&!!moto.value&&check.checked&&!moto.disabled,customer_id:select.value==="new"?null:select.value,motorcycle_id:moto.value==="new"?null:moto.value,shared:select.value==="new"&&check.checked,bike:knownBikes.get(moto.value)||null,customer:candidates.find(c=>c.id===select.value)||null};}
  select.addEventListener("change",async()=>{
-  const v=++version;check.checked=false;moto.replaceChildren();moto.disabled=true;update();if(!select.value)return;
+  const v=++version;check.checked=false;moto.replaceChildren(new Option(select.value?"Cargando motocicletas…":"Selecciona primero al cliente",""));moto.disabled=true;update();if(!select.value)return;
   if(select.value!=="new"){
    const {data,error}=await db.from("tf_motorcycles").select("id,model,model_year,plate").eq("customer_id",select.value).is("archived_at",null).limit(1000);
    if(v!==version||!holder.contains(moto))return;
    if(error){showOrderFeedback("newMessage","No se pudieron consultar las motos.",true);return;}
-   moto.add(new Option("Seleccionar moto",""));for(const m of data){knownBikes.set(m.id,m);moto.add(new Option(m.model+(m.model_year?" · "+m.model_year:"")+(m.plate?" · "+m.plate:""),m.id));}
+   moto.replaceChildren(new Option("Seleccionar moto",""));for(const m of data){knownBikes.set(m.id,m);moto.add(new Option(m.model+(m.model_year?" · "+m.model_year:"")+(m.plate?" · "+m.plate:""),m.id));}
   }
-  moto.add(new Option("Registrar moto nueva","new"));moto.disabled=false;update();
+  if(select.value==="new")moto.replaceChildren();moto.add(new Option("Registrar moto nueva","new"));if(moto.options.length===1)moto.value="new";moto.disabled=false;update();
  });
  moto.addEventListener("change",()=>{check.checked=false;update();});check.addEventListener("change",update);
  holder.scrollIntoView({block:"nearest"});return null;
@@ -1742,36 +1753,39 @@ async function renderCustomerDirectory(order,version){
       const {data:history,error:he}=await db.from("tf_requests").select("id,folio,motorcycle,service,status").eq("customer_id",order.customer_id).order("created_at",{ascending:false}).limit(50);
       if(ce||he)throw ce||he;
       if(!active())return;
-      textRow(holder,"Cliente vinculado",c.full_name+" · "+c.phone);
-      textRow(holder,"ID de cliente",c.id.slice(0,8).toUpperCase());
-      textRow(holder,"Historial",history.length===50?"50 órdenes recientes":history.length+" orden(es)");
-      for(const r of history)textRow(holder,r.folio,r.motorcycle+" · "+r.service+" · "+(states[r.status]||r.status));
+      holder.append(crmNode("p","identity-linked","Expediente vinculado"));
+      const fields=crmNode("dl","crm-fields");crmField(fields,"Cliente",c.full_name);crmField(fields,"Teléfono",crmPhone(c.phone));crmField(fields,"ID",c.id.slice(0,8).toUpperCase());holder.append(fields);
+      const details=crmNode("details","identity-history");details.append(crmNode("summary","",history.length===50?"Historial · 50 órdenes recientes":"Historial · "+history.length+(history.length===1?" orden":" órdenes")));
+      for(const r of history)textRow(details,r.folio,r.motorcycle+" · "+r.service+" · "+(states[r.status]||r.status));holder.append(details);
       return;
     }
     const candidates=await expandCrmCandidates(customers.filter(c=>(phone && c.phone_key===phone)||customerNameSimilar(c.full_name,order.client_name)));if(!active())return;
-    const note=document.createElement("p");note.textContent=candidates.length?"Revisa las coincidencias antes de crear otro cliente.":"Sin coincidencias en el directorio consultado. Verifica los datos antes de registrar.";holder.append(note);
+    const note=crmNode("p","identity-notice",candidates.length?"Revisa las coincidencias antes de crear otro cliente.":"No encontramos un cliente registrado. Confirma los datos para crear su expediente.");holder.append(note);
+    const summary=crmNode("dl","crm-fields identity-summary");crmField(summary,"Cliente de la orden",order.client_name);crmField(summary,"Teléfono",crmPhone(order.client_phone));crmField(summary,"Motocicleta",order.motorcycle+(order.motorcycle_year?" · "+order.motorcycle_year:""));holder.append(summary);
+    const grid=crmNode("div","identity-fields");holder.append(grid);
     const select=document.createElement("select");select.setAttribute("aria-label","Cliente del expediente");
     select.add(new Option("Selecciona cliente",""));
     for(const c of candidates){const option=new Option(c.full_name+" · "+c.phone+(c.archived_at?" · Archivado":c.phone_key===phone?" · mismo teléfono":" · nombre similar"),c.id);option.disabled=!!c.archived_at;select.add(option);}
-    if(!candidates.some(c=>c.phone_key===phone&&customerNameKey(c.full_name)===customerNameKey(order.client_name)))select.add(new Option("Registrar cliente nuevo","new"));holder.append(select);
-    const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta del expediente");moto.disabled=true;holder.append(moto);
-    const confirmLabel=document.createElement("label"), confirm=document.createElement("input");confirm.type="checkbox";confirmLabel.append(confirm,document.createTextNode(" Confirmo que es la persona y motocicleta correctas; si comparte teléfono, es un cliente distinto."));holder.append(confirmLabel);
-    const save=document.createElement("button");save.type="button";save.className="primary";save.textContent="Vincular expediente";save.disabled=true;holder.append(save);
+    if(!candidates.some(c=>c.phone_key===phone&&customerNameKey(c.full_name)===customerNameKey(order.client_name)))select.add(new Option("Registrar cliente nuevo","new"));crmIdentityField(grid,"Cliente",select);
+    const moto=document.createElement("select");moto.setAttribute("aria-label","Motocicleta del expediente");moto.disabled=true;moto.add(new Option("Selecciona primero al cliente",""));crmIdentityField(grid,"Motocicleta",moto);
+    const confirm=crmIdentityConfirm(holder,"Confirmo que el cliente y la motocicleta son correctos. Si el teléfono está compartido, verifiqué su identidad.");
+    const save=document.createElement("button");save.type="button";save.className="primary identity-save";save.textContent="Vincular expediente";save.disabled=true;holder.append(save);
     let choiceVersion=0;
     function update(){save.disabled=directoryBusy||!select.value||!moto.value||!confirm.checked||moto.disabled;}
     select.addEventListener("change",async()=>{
-      const v=++choiceVersion;confirm.checked=false;moto.replaceChildren();moto.disabled=true;update();
+      const v=++choiceVersion;confirm.checked=false;moto.replaceChildren(new Option(select.value?"Cargando motocicletas…":"Selecciona primero al cliente",""));moto.disabled=true;update();
       if(!select.value)return;
       if(select.value!=="new"){
         const {data,error}=await db.from("tf_motorcycles").select("id,model,model_year,plate").eq("customer_id",select.value).is("archived_at",null).order("created_at");
         if(!active()||v!==choiceVersion)return;
         if(error){showOrderFeedback("customerDirectoryMessage","No pudimos consultar las motos.",true);return;}
-        moto.add(new Option("Selecciona motocicleta",""));
+        moto.replaceChildren(new Option("Selecciona motocicleta",""));
         for(const m of data)moto.add(new Option(m.model+(m.model_year?" · "+m.model_year:"")+(m.plate?" · "+m.plate:""),m.id));
       }
-      moto.add(new Option("Registrar otra motocicleta","new"));moto.disabled=false;update();
+      if(select.value==="new")moto.replaceChildren();moto.add(new Option(select.value==="new"?"Registrar moto de la orden":"Registrar otra motocicleta","new"));if(moto.options.length===1)moto.value="new";moto.disabled=false;update();
     });
     moto.addEventListener("change",()=>{confirm.checked=false;update()});confirm.addEventListener("change",update);
+    if(!candidates.length){select.value="new";select.dispatchEvent(new Event("change"));save.textContent="Crear y vincular expediente";}
     save.addEventListener("click",async()=>{
       if(!active()||save.disabled||savingOrder||directoryBusy)return;
       directoryBusy=true;save.disabled=true;select.disabled=true;moto.disabled=true;confirm.disabled=true;
