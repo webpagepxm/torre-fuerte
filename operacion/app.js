@@ -2777,12 +2777,24 @@ function cashForm(panel,title,build){
  build(panel);
  panel.scrollIntoView({block:"nearest"});
 }
+async function cashActivity(session,staff){
+ const moves=await fetchFinanceRows("tf_cash_movements","*,payment:tf_payments(request_id,order:tf_requests(folio))",q=>q.eq("session_id",session.id));
+ moves.sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
+ let balance=Number(session.opening_cents);
+ const actor=id=>staff.get(id)||("Usuario "+String(id||"").slice(0,8));
+ const events=[{id:session.id+"-open",kind:"apertura",method:"efectivo",amount_cents:balance,note:session.opening_note||"Fondo inicial",created_at:session.opened_at,actor:actor(session.opened_by),after:balance}];
+ for(const m of moves){if(m.method==="efectivo")balance+=(["cobro","ingreso"].includes(m.kind)?1:-1)*Number(m.amount_cents);events.push({...m,actor:actor(m.created_by),folio:m.payment?.order?.folio,after:balance});}
+ if(session.closed_at)events.push({id:session.id+"-close",kind:"cierre",method:"efectivo",amount_cents:session.counted_cents,note:session.closing_note||"Arqueo confirmado",created_at:session.closed_at,actor:actor(session.closed_by),after:session.retained_cents});
+ return {moves,events:events.reverse()};
+}
 function cashMovementRow(m){
- const row=crmNode("div","cash-movement"),copy=crmNode("div","cash-movement-copy");
- const labels={cobro:"Cobro",reversion:"Devolución",egreso:"Salida",ingreso:"Entrada"};
+ const row=crmNode("details","cash-history-row cash-event"),summary=crmNode("summary","cash-movement"),copy=crmNode("span","cash-movement-copy");
+ const labels={cobro:"Cobro",reversion:"Devolución",egreso:"Salida",ingreso:"Entrada",apertura:"Apertura",cierre:"Cierre"};
  const methods={efectivo:"Efectivo",transferencia:"Transferencia",tarjeta:"Tarjeta"};
- copy.append(crmNode("strong","",m.note||labels[m.kind]||m.kind),crmNode("small","",(labels[m.kind]||m.kind)+" · "+(methods[m.method]||m.method)+" · "+new Date(m.created_at).toLocaleString("es-MX",{timeZone:"America/Mexico_City",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})));
- const positive=["cobro","ingreso"].includes(m.kind);row.append(copy,crmNode("strong",positive?"cash-positive":"cash-negative",(positive?"+":"−")+moneyCents(m.amount_cents)));return row;
+ const label=labels[m.kind]||m.kind;copy.append(crmNode("strong","",label+(m.folio?" · "+m.folio:"")),crmNode("small","",(m.note?m.note+" · ":"")+(methods[m.method]||m.method)+" · "+new Date(m.created_at).toLocaleString("es-MX",{timeZone:"America/Mexico_City",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})));
+ const positive=["cobro","ingreso"].includes(m.kind),neutral=["apertura","cierre"].includes(m.kind);
+ summary.append(copy,crmNode("strong",neutral?"":positive?"cash-positive":"cash-negative",(neutral?"":positive?"+":"−")+moneyCents(m.amount_cents)));row.append(summary);
+ finMetrics(row,[["Responsable",m.actor||"—"],["Referencia",m.folio||m.payment_id?.slice(0,8)||m.id.slice(0,8)],["Efectivo después",m.after==null?"No registrado":moneyCents(m.after)]]);return row;
 }
 async function loadCash(){
  const holder=$("cashContent"),v=++cashVersion,user=currentUser;holder.textContent="Consultando caja…";
@@ -2791,8 +2803,9 @@ async function loadCash(){
  const [open,history]=await Promise.all([db.from("tf_cash_sessions").select("*").is("closed_at",null).maybeSingle(),db.from("tf_cash_sessions").select("*").not("closed_at","is",null).order("closed_at",{ascending:false}).limit(30)]);
  if(open.error||history.error)throw open.error||history.error;if(!active())return;
  const session=open.data;
- let moves=[],truncated=false;
- if(session){const {data,error}=await db.from("tf_cash_movements").select("*").eq("session_id",session.id).order("created_at",{ascending:false}).limit(1000);if(error)throw error;if(!active())return;moves=data;truncated=moves.length===1000;}
+ const staffResult=await db.from("tf_staff").select("user_id,username");if(!active())return;const staff=new Map((staffResult.data||[]).map(x=>[x.user_id,x.username||"Usuario "+x.user_id.slice(0,8)]));
+ let moves=[],events=[],truncated=false;
+ if(session){const data=await cashActivity(session,staff);if(!active())return;moves=data.moves;events=data.events;}
  const sum=(filter)=>moves.filter(filter).reduce((a,m)=>a+Number(m.amount_cents),0);
  const cash=m=>m.method==="efectivo";
  const entries=sum(m=>cash(m)&&m.kind==="ingreso"),exits=sum(m=>cash(m)&&m.kind==="egreso"),payments=sum(m=>cash(m)&&m.kind==="cobro")-sum(m=>cash(m)&&m.kind==="reversion");
@@ -2825,12 +2838,12 @@ async function loadCash(){
 
  holder.append(actions,form);
  const activity=crmNode("section","cash-activity"),activityHead=crmNode("div","cash-section-head");activityHead.append(crmNode("h3","","Actividad"),finButton("Historial",()=>{if(cashBusy)return;const already=!historyPanel.hidden;historyPanel.hidden=already;if(!already)historyPanel.scrollIntoView({block:"nearest"});}));activity.append(activityHead);
- if(!moves.length)activity.append(crmNode("p","crm-empty",session?"Sin movimientos en esta caja.":"Abre la caja para registrar movimientos."));
- for(const m of moves.slice(0,5))activity.append(cashMovementRow(m));
- if(moves.length>5){const more=crmNode("details","cash-more");more.append(crmNode("summary","","Ver más movimientos"));for(const m of moves.slice(5,100))more.append(cashMovementRow(m));if(moves.length>100)more.append(crmNode("p","crm-empty","Se muestran los 100 movimientos más recientes."));activity.append(more);}holder.append(activity);
+ if(!events.length)activity.append(crmNode("p","crm-empty","Abre la caja para registrar movimientos."));
+ for(const m of events.slice(0,5))activity.append(cashMovementRow(m));
+ if(events.length>5){const more=crmNode("details","cash-more");more.append(crmNode("summary","","Ver más movimientos"));let offset=5;const next=finButton("Cargar más",()=>{next.remove();append();});function append(){for(const m of events.slice(offset,offset+50))more.append(cashMovementRow(m));offset+=50;if(offset<events.length)more.append(next);}append();activity.append(more);}holder.append(activity);
  const historyPanel=crmNode("section","cash-action-form");historyPanel.hidden=true;historyPanel.append(crmNode("h3","","Historial de cierres"));
  if(!history.data.length)historyPanel.append(crmNode("p","crm-empty","Aún no hay cierres registrados."));
- for(const old of history.data){const item=crmNode("details","cash-history-row");item.append(crmNode("summary","",new Date(old.closed_at).toLocaleString("es-MX",{timeZone:"America/Mexico_City"})+" · "+moneyCents(old.counted_cents)));finMetrics(item,[["Esperado",moneyCents(old.expected_cents)],["Contado",moneyCents(old.counted_cents)],["Diferencia",moneyCents(Number(old.counted_cents)-Number(old.expected_cents))],["Retenido",old.retained_cents==null?"No registrado":moneyCents(old.retained_cents)],["Retirado",old.withdrawn_cents==null?"No registrado":moneyCents(old.withdrawn_cents)]]);if(old.closing_note)item.append(crmNode("p","crm-empty",old.closing_note));const btn=finButton("Consultar movimientos",async()=>{btn.disabled=true;try{const {data,error}=await db.from("tf_cash_movements").select("*").eq("session_id",old.id).order("created_at",{ascending:false}).limit(100);if(error)throw error;if(!active()||!item.isConnected)return;btn.remove();for(const m of data)item.append(cashMovementRow(m));if(!data.length)item.append(crmNode("p","crm-empty","Sin movimientos."));if(data.length===100)item.append(crmNode("p","crm-empty","Se muestran hasta 100 movimientos."));}catch{if(active()){btn.disabled=false;finFeedback(item,"No se pudo consultar el historial.",true);}}});item.append(btn);historyPanel.append(item);}holder.append(historyPanel);
+ for(const old of history.data){const item=crmNode("details","cash-history-row");item.append(crmNode("summary","",new Date(old.closed_at).toLocaleString("es-MX",{timeZone:"America/Mexico_City"})+" · "+moneyCents(old.counted_cents)));finMetrics(item,[["Esperado",moneyCents(old.expected_cents)],["Contado",moneyCents(old.counted_cents)],["Diferencia",moneyCents(Number(old.counted_cents)-Number(old.expected_cents))],["Retenido",old.retained_cents==null?"No registrado":moneyCents(old.retained_cents)],["Retirado",old.withdrawn_cents==null?"No registrado":moneyCents(old.withdrawn_cents)]]);if(old.closing_note)item.append(crmNode("p","crm-empty",old.closing_note));const btn=finButton("Consultar movimientos",async()=>{btn.disabled=true;try{const {events}=await cashActivity(old,staff);if(!active()||!item.isConnected)return;btn.remove();let offset=0;const more=finButton("Cargar más",()=>{more.remove();append();});function append(){for(const m of events.slice(offset,offset+50))item.append(cashMovementRow(m));offset+=50;if(offset<events.length)item.append(more);}append();}catch{if(active()){btn.disabled=false;finFeedback(item,"No se pudo consultar el historial.",true);}}});item.append(btn);historyPanel.append(item);}holder.append(historyPanel);
  }catch(e){if(active()){holder.replaceChildren(crmNode("p","fin-feedback is-error","No se pudo consultar la caja. "+(e?.message||"")),finButton("Reintentar",loadCash));}}
 }
 $("financeCashTab").addEventListener("click",()=>switchFinanceView("cash"));
