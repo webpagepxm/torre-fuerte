@@ -745,7 +745,7 @@ function renderMobileOrders() {
     const service = document.createElement("p");
     service.textContent = record.service;
     const open = document.createElement("button");
-    open.textContent = "Abrir";
+    open.textContent = record.source === "web" && record.status === "pendiente" ? "Revisar cita" : "Abrir";
     open.setAttribute("aria-label", "Abrir orden " + record.folio);
     open.addEventListener("click", () => openOrder(record.id));
     article.append(header, title, client, service, open);
@@ -1624,6 +1624,7 @@ async function openOrder(id) {
     textRow(container, "Observaciones", selected.details).className =
       "order-details";
   $("orderStatus").value = selected.status;
+  renderBookingApproval();
   $("internalNotes").value = selected.internal_notes || "";
   updateOrderSaveState();
   $("items").replaceChildren();
@@ -1657,6 +1658,28 @@ async function openOrder(id) {
     showOrderFeedback("itemsMessage", saveError(error), true);
   }
 }
+function renderBookingApproval() {
+  const web = selected?.source === "web";
+  $("bookingApproval").hidden = !web;
+  if (!web) return;
+  $("approveBooking").hidden = selected.status !== "pendiente";
+  $("bookingApprovalText").textContent = selected.status === "pendiente"
+    ? "Solicitud web pendiente de aprobación. Verifica la disponibilidad antes de confirmar."
+    : "Estado registrado: " + (states[selected.status] || selected.status);
+  const phone = String(selected.client_phone || "").replace(/\D/g, "");
+  const destination = phone.length === 10 ? "52" + phone : phone;
+  const text = selected.status === "confirmada"
+    ? "Hola, " + selected.client_name + ". Torre Fuerte confirma tu cita " + selected.folio + " para " + formatDate(selected.requested_date) + " · " + selected.requested_slot + "."
+    : "Hola, " + selected.client_name + ". Te contactamos de Torre Fuerte por tu solicitud " + selected.folio + " para revisar disponibilidad.";
+  $("bookingContact").href = "https://wa.me/" + destination + "?text=" + encodeURIComponent(text);
+  $("bookingContact").textContent = selected.status === "confirmada" ? "Enviar confirmación por WhatsApp" : "Contactar por WhatsApp";
+}
+$("approveBooking").addEventListener("click", () => {
+  if (!selected || selected.source !== "web" || selected.status !== "pendiente" || savingOrder) return;
+  if (!confirm("¿Confirmar esta cita para la fecha y horario solicitados?")) return;
+  $("orderStatus").value = "confirmada";
+  $("saveOrder").click();
+});
 function updateOrderSaveState() {
   const changed =
     selected &&
@@ -1692,6 +1715,7 @@ $("saveOrder").addEventListener("click", async () => {
   $("orderStatus").disabled = true;
   $("internalNotes").disabled = true;
   $("saveOrder").disabled = true;
+  $("approveBooking").disabled = true;
   try {
     const { data, error } = await db
       .from("tf_requests")
@@ -1711,6 +1735,7 @@ $("saveOrder").addEventListener("click", async () => {
       return;
     }
     selected = data;
+    renderBookingApproval();
     await loadRecords();
     showOrderFeedback("orderMessage", "Estado y notas guardados");
     if (
@@ -1749,6 +1774,7 @@ $("saveOrder").addEventListener("click", async () => {
     $("orderStatus").disabled = false;
     $("internalNotes").disabled = false;
     $("saveOrder").disabled = false;
+    $("approveBooking").disabled = false;
   }
 });
 function lineElement(line, i) {
