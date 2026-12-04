@@ -95,7 +95,7 @@ function textRow(parent, title, content) {
   const p = document.createElement("p"),
     strong = document.createElement("strong");
   strong.textContent = title;
-  p.append(strong, document.createTextNode(String(content ?? "—")));
+  p.append(strong, document.createTextNode(" "+String(content ?? "—")));
   parent.append(p);
   return p;
 }
@@ -1488,37 +1488,69 @@ function renderCustomerTab(){
   $("customerTotal").textContent=String(active.length);$("customerRepeat").textContent=String(active.filter(x=>x.repeat).length);$("customerDuplicates").textContent=String(active.filter(x=>x.duplicate).length);
   $("customerListStatus").textContent=visible.length+" de "+(filter==="archived"?rows.length-active.length:active.length)+(filter==="archived"?" archivados":" clientes activos")+" · "+active.filter(x=>x.repeat).length+" recurrentes · "+active.filter(x=>x.duplicate).length+" por revisar"+([customerTabRows,customerTabMotos,customerTabOrders].some(a=>a.length>=1000)?" · listado limitado a 1000 registros por consulta":"");
   if(!visible.length){const empty=document.createElement("div");empty.className="customer-empty";const title=document.createElement("strong");title.textContent=rows.length?"No hay coincidencias":"Todavía no hay clientes vinculados";const note=document.createElement("p");note.textContent=rows.length?"Prueba otro nombre, teléfono o filtro.":"Registra un cliente o vincula una orden de la lista inferior.";empty.append(title,note);holder.append(empty);return;}
-  for(const x of visible)holder.append(customerButton(x.c.full_name,()=>openCustomerProfile(x.c),x.c.phone+" · "+x.motos.length+" moto(s) · "+x.orders.length+" órdenes",x.c.archived_at?"Archivado":x.duplicate?"Revisar":x.repeat?"Recurrente":""));
+  for(const x of visible){const row=customerButton(x.c.full_name,()=>openCustomerProfile(x.c),crmPhone(x.c.phone)+" · "+x.motos.length+(x.motos.length===1?" moto":" motos")+" · "+x.orders.length+(x.orders.length===1?" orden":" órdenes"),x.c.archived_at?"Archivado":x.duplicate?"Revisar":x.repeat?"Recurrente":"");row.dataset.customerId=x.c.id;holder.append(row);}
+  if(!$("customerProfile").hidden)markCrmSelection($("customerProfile").dataset.customerId);
+}
+function crmNode(tag,cls,text){
+ const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;
+}
+function crmAction(label,action,variant=""){
+ const b=crmNode("button","crm-action "+variant,label);b.type="button";b.addEventListener("click",action);return b;
+}
+function crmField(parent,label,value){
+ const field=crmNode("div","crm-field");field.append(crmNode("dt","",label),crmNode("dd","",String(value??"—")));parent.append(field);
+}
+function crmSection(holder,title,count,action){
+ const section=crmNode("section","crm-section"),head=crmNode("div","crm-section-head"),heading=crmNode("h4","",title);
+ head.append(heading);if(count!==undefined)head.append(crmNode("span","crm-count",String(count)));
+ if(action)head.append(action);section.append(head);holder.append(section);return section;
+}
+function crmPhone(value){const k=customerPhoneKey(value);return k&&k.length===10?k.slice(0,3)+" "+k.slice(3,6)+" "+k.slice(6):value;}
+function markCrmSelection(id){
+ for(const row of $("customerList").querySelectorAll("[data-customer-id]")){
+  if(row.dataset.customerId===id)row.setAttribute("aria-current","true");else row.removeAttribute("aria-current");
+ }
+}
+function closeCrmProfile(){
+ ++customerProfileVersion;const holder=$("customerProfile");holder.hidden=true;holder.replaceChildren();delete holder.dataset.customerId;markCrmSelection(null);
 }
 async function openCustomerProfile(c){
-  const v=++customerProfileVersion,user=currentUser,holder=$("customerProfile");holder.hidden=false;holder.textContent="Cargando expediente…";
+  const v=++customerProfileVersion,user=currentUser,holder=$("customerProfile");holder.dataset.customerId=c.id;markCrmSelection(c.id);holder.hidden=false;holder.textContent="Cargando expediente…";
   try{
     const [m,o,fresh]=await Promise.all([db.from("tf_motorcycles").select("*").eq("customer_id",c.id).limit(100),db.from("tf_requests").select("id,folio,motorcycle,service,status").eq("customer_id",c.id).order("created_at",{ascending:false}).limit(50),db.from("tf_customers").select("*").eq("id",c.id).single()]);
     if(v!==customerProfileVersion||user!==currentUser||$("customersSection").hidden)return;
     if(m.error||o.error||fresh.error)throw m.error||o.error||fresh.error;
-    c=fresh.data;
-    holder.replaceChildren();const title=document.createElement("h3");title.textContent=c.full_name;holder.append(title);
-    textRow(holder,"Teléfono",c.phone);textRow(holder,"ID",c.id.slice(0,8).toUpperCase());
+    c=fresh.data;holder.replaceChildren();
+    const header=crmNode("header","crm-profile-head"),identity=crmNode("div","crm-identity");
+    identity.append(crmNode("span","crm-eyebrow","Expediente del cliente"),crmNode("h3","crm-name",c.full_name));
+    if(c.archived_at)identity.append(crmNode("span","crm-status","Archivado"));
+    const close=crmAction("×",()=>{closeCrmProfile();const row=[...$("customerList").querySelectorAll("[data-customer-id]")].find(x=>x.dataset.customerId===c.id);(row||$("customerSearch")).focus();},"crm-close");close.setAttribute("aria-label","Cerrar expediente");
+    header.append(identity,close);holder.append(header);
+    const contact=crmNode("dl","crm-fields");crmField(contact,"Teléfono / WhatsApp",crmPhone(c.phone));crmField(contact,"ID de cliente",c.id.slice(0,8).toUpperCase());holder.append(contact);
+    const actions=crmNode("div","crm-actions");
+    const phone=customerPhoneKey(c.phone);if(phone){const wa=crmNode("a","crm-action crm-whatsapp","WhatsApp");wa.href="https://wa.me/"+(phone.length===10?"52"+phone:phone);wa.target="_blank";wa.rel="noopener noreferrer";actions.append(wa);}
+    if(!c.archived_at)actions.append(crmAction("Editar cliente",()=>openCustomerEditor(c)));
+    if(actions.childElementCount)holder.append(actions);
     const labels={email:"Correo",alternate_phone:"Teléfono alternativo",locality:"Localidad",customer_type:"Tipo de cliente",referral_source:"Procedencia",notes:"Notas internas"};
     const choices={particular:"Particular",empresa:"Empresa",repartidor:"Repartidor",renta:"Renta de motos",otro:"Otro",recomendacion:"Recomendación",google:"Google Maps",redes:"Redes sociales",web:"Página web",local:"Pasó frente al taller"};
-    for(const [key,label] of Object.entries(labels))if(c[key])textRow(holder,label,choices[c[key]]||c[key]);
+    const extras=Object.entries(labels).filter(([key])=>c[key]);
+    if(extras.length){const sec=crmSection(holder,"Información adicional"),fields=crmNode("dl","crm-fields");for(const [key,label] of extras)crmField(fields,label,key==="alternate_phone"?crmPhone(c[key]):choices[c[key]]||c[key]);sec.append(fields);}
     const activeMerge=customerTabMerges.find(g=>g.source_id===c.id||g.target_id===c.id);
-    if(!c.archived_at)holder.append(customerButton("Editar cliente",()=>openCustomerEditor(c)));
-    if(!activeMerge||activeMerge.target_id===c.id){
-      const remove=customerButton(c.archived_at?"Restaurar cliente":"Borrar cliente",()=>setCrmArchive(c,"customer",c.id,!c.archived_at));
-      if(!c.archived_at)remove.classList.add("customer-delete");
-      holder.append(remove);
+    const motos=crmSection(holder,"Motocicletas",String(m.data.length)+(m.data.length===100?"+":""),!c.archived_at?crmAction("+ Agregar moto",()=>openAddBike(c),"crm-accent"):null);
+    if(!m.data.length)motos.append(crmNode("p","crm-empty","Todavía no hay motocicletas registradas."));
+    for(const bike of m.data){
+      const card=crmNode("article","crm-bike"),info=crmNode("div","crm-bike-info");info.append(crmNode("h5","",bike.model));
+      const detail=[bike.model_year,bike.plate&&"Placa "+bike.plate,bike.vin&&"NIV "+bike.vin].filter(Boolean).join(" · ");if(detail)info.append(crmNode("p","",detail));if(bike.archived_at)info.append(crmNode("span","crm-status","Archivada"));card.append(info);
+      if(!c.archived_at){const bar=crmNode("div","crm-actions");if(!bike.archived_at){bar.append(crmAction("Nuevo servicio",()=>startCustomerService(c,bike),"crm-accent"),crmAction("Editar",()=>openAddBike(c,bike)));}bar.append(crmAction(bike.archived_at?"Restaurar":"Archivar",()=>setCrmArchive(c,"motorcycle",bike.id,!bike.archived_at),"crm-quiet"));card.append(bar);}motos.append(card);
     }
-    if(activeMerge){const other=customerTabRows.find(x=>x.id===(activeMerge.source_id===c.id?activeMerge.target_id:activeMerge.source_id));textRow(holder,"Expediente fusionado",other?.full_name||"Otro expediente");holder.append(customerButton("Deshacer fusión",()=>undoCrmMerge(c,activeMerge)));}
-    const phone=customerPhoneKey(c.phone);if(phone){const wa=document.createElement("a");wa.className="jump-link";wa.textContent="Contactar por WhatsApp";wa.href="https://wa.me/"+(phone.length===10?"52"+phone:phone);wa.target="_blank";wa.rel="noopener noreferrer";holder.append(wa);}
-    if(!c.archived_at&&!activeMerge)for(const other of customerTabRows.filter(x=>!x.archived_at&&x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name))))holder.append(customerButton("Comparar posible duplicado",()=>compareCrmMerge(c,other),other.full_name+" · "+other.phone,"Revisar"));
-    textRow(holder,"Motocicletas",String(m.data.length)+(m.data.length===100?"+":""));
-    if(!c.archived_at)holder.append(customerButton("+ Agregar moto",()=>openAddBike(c)));
-    for(const bike of m.data){textRow(holder,bike.archived_at?"Moto archivada":"Moto",bike.model+(bike.model_year?" · "+bike.model_year:"")+(bike.plate?" · "+bike.plate:"")+(bike.vin?" · NIV "+bike.vin:""));if(!c.archived_at){if(!bike.archived_at){holder.append(customerButton("Nuevo servicio · "+bike.model,()=>startCustomerService(c,bike)));holder.append(customerButton("Editar · "+bike.model,()=>openAddBike(c,bike)));}holder.append(customerButton((bike.archived_at?"Restaurar · ":"Archivar · ")+bike.model,()=>setCrmArchive(c,"motorcycle",bike.id,!bike.archived_at)));}}
-    textRow(holder,"Historial",o.data.length===50?"50 órdenes recientes":o.data.length+" órdenes");
-    for(const r of o.data){holder.append(customerButton(r.folio+" · "+r.service+" · "+(states[r.status]||r.status),async()=>{if(!records.some(x=>x.id===r.id)){const {data,error}=await db.from("tf_requests").select("*").eq("id",r.id).single();if(error||!data||user!==currentUser)return;records.push(data);}openOrder(r.id);}));}
+    const history=crmSection(holder,"Historial de servicios",o.data.length===50?"50 recientes":o.data.length);
+    if(!o.data.length)history.append(crmNode("p","crm-empty","Aún no hay órdenes de servicio."));
+    for(const r of o.data){history.append(customerButton(r.service,async()=>{if(!records.some(x=>x.id===r.id)){const {data,error}=await db.from("tf_requests").select("*").eq("id",r.id).single();if(error||!data||user!==currentUser)return;records.push(data);}openOrder(r.id);},r.folio+" · "+r.motorcycle,states[r.status]||r.status));}
+    const dupes=!c.archived_at&&!activeMerge?customerTabRows.filter(x=>!x.archived_at&&x.id!==c.id&&(x.phone_key===c.phone_key||customerNameSimilar(x.full_name,c.full_name))):[];
+    if(activeMerge||dupes.length){const sec=crmSection(holder,"Revisión de expedientes");if(activeMerge){const other=customerTabRows.find(x=>x.id===(activeMerge.source_id===c.id?activeMerge.target_id:activeMerge.source_id));sec.append(crmNode("p","crm-empty","Expediente fusionado: "+(other?.full_name||"Otro expediente")),crmAction("Deshacer fusión",()=>undoCrmMerge(c,activeMerge)));}for(const other of dupes)sec.append(customerButton("Comparar posible duplicado",()=>compareCrmMerge(c,other),other.full_name+" · "+other.phone,"Revisar"));}
+    if(!activeMerge||activeMerge.target_id===c.id){const footer=crmNode("footer","crm-profile-footer");footer.append(crmAction(c.archived_at?"Restaurar cliente":"Borrar cliente",()=>setCrmArchive(c,"customer",c.id,!c.archived_at),c.archived_at?"":"crm-danger"));holder.append(footer);}
     holder.scrollIntoView({block:"nearest"});
-  }catch{if(v===customerProfileVersion&&user===currentUser)holder.textContent="No pudimos abrir el expediente.";}
+  }catch{if(v===customerProfileVersion&&user===currentUser){holder.replaceChildren(crmNode("p","crm-empty","No pudimos abrir el expediente."),crmAction("Reintentar",()=>openCustomerProfile(c)),crmAction("Cerrar",closeCrmProfile));}}
 }
 function startCustomerService(c,bike){
   $("newOrder").click();
