@@ -36,7 +36,7 @@
       src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
     ></script>
     <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=new-customer-1"></script>
+    <script type="module" src="./app.js?v=customer-moto-flow-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -586,12 +586,24 @@
           <label>Nombre completo<input name="full_name" autocomplete="name" minlength="2" maxlength="100" required></label>
           <label>Teléfono / WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required></label>
           <div id="newCustomerMatches" class="full customer-list" aria-live="polite" hidden></div>
-          <label>Motocicleta (opcional)<input name="model" maxlength="100" placeholder="Marca y modelo"></label>
-          <label>Año (opcional)<input name="model_year" type="number" min="1950" max="2100"></label>
           <label id="newCustomerConfirmLabel" class="full" hidden><span><input type="checkbox" id="newCustomerConfirm"> Confirmo que es otra persona, no un cliente ya registrado.</span></label>
         </div>
         <p id="newCustomerMessage" class="inline-feedback" role="status" hidden></p>
         <div class="dialogactions"><button type="button" id="cancelNewCustomer">Cancelar</button><button type="submit" id="saveCustomer" class="primary">Guardar cliente</button></div>
+      </form>
+    </dialog>
+    <dialog id="addBikeDialog" aria-labelledby="addBikeTitle">
+      <div class="dialoghead"><h2 id="addBikeTitle">Agregar motocicleta</h2><button type="button" id="closeAddBike" aria-label="Cerrar">×</button></div>
+      <form id="addBikeForm">
+        <p id="addBikeOwner" class="form-intro"></p>
+        <div class="formgrid">
+          <label>Marca y modelo<input name="model" required minlength="2" maxlength="100"></label>
+          <label>Año (opcional)<input name="model_year" type="number" min="1950" max="2100"></label>
+          <label>Placa (opcional)<input name="plate" maxlength="20"></label>
+          <label>NIV / serie (opcional)<input name="vin" maxlength="30"></label>
+        </div>
+        <p id="addBikeMessage" class="inline-feedback" role="status" hidden></p>
+        <div class="dialogactions"><button type="button" id="cancelAddBike">Cancelar</button><button type="submit" id="saveBike" class="primary">Guardar moto</button></div>
       </form>
     </dialog>
     <dialog id="newDialog" aria-labelledby="newTitle">
@@ -668,6 +680,7 @@
             ></textarea>
           </label>
         </div>
+        <div id="manualIdentityReview" class="order-editing" hidden></div>
         <p id="newMessage" class="inline-feedback" role="status" hidden></p>
         <div class="dialogactions">
           <button type="button" data-close="newDialog">Cancelar</button
