@@ -9,6 +9,13 @@ import {
   saveError,
 } from "./service-lines.mjs?v=unslop-20261111-1";
 const $ = (id) => document.getElementById(id);
+function newUuid(){
+  if(typeof crypto.randomUUID==="function")return crypto.randomUUID();
+  const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
+  const h=Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");
+  return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20);
+}
+
 // La dirección de correo de Auth nunca forma parte del código público.
 const STAFF_USERNAME = "mecanicolider";
 const TOUR_SEEN_KEY = "tf-portal-recorrido-v1";
@@ -126,7 +133,13 @@ async function loginStaff(username, password) {
   const baseUrl = cfg.supabaseUrl.endsWith("/")
     ? cfg.supabaseUrl.slice(0, -1)
     : cfg.supabaseUrl;
-  const response = await fetch(baseUrl + "/functions/v1/tf-staff-login", {
+  if (navigator.onLine === false) throw Error("Sin internet. Conéctate y vuelve a intentar.");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  let response;
+  try {
+  response = await fetch(baseUrl + "/functions/v1/tf-staff-login", {
+    signal: controller.signal,
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -135,6 +148,9 @@ async function loginStaff(username, password) {
     cache: "no-store",
     body: JSON.stringify({ username, password }),
   });
+  } catch (error) {
+    throw Error(error && error.name === "AbortError" ? "La conexión tardó demasiado. Intenta nuevamente." : "No se pudo conectar. Revisa internet o abre en Chrome.");
+  } finally { clearTimeout(timeout); }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || !payload.access_token || !payload.refresh_token) {
     throw Error(
@@ -214,35 +230,28 @@ function leave() {
   $("changePass").hidden = true;
   updateConnectionState();
 }
-if (!db) {
-  $("setupNotice").hidden = false;
-  $("loginForm").querySelector("button").disabled = true;
-} else {
-  try {
-    await enter();
-  } catch {
-    $("loginMessage").textContent =
-      "No se pudo conectar. Intenta iniciar sesión.";
-  }
-}
 $("loginForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!db) return;
   const submit = $("loginForm").querySelector("button");
   submit.disabled = true;
-  $("loginMessage").textContent = "";
+  submit.textContent = "Entrando…";
+  $("loginMessage").textContent = "Verificando acceso…";
   try {
     const username = $("username").value.trim().toLocaleLowerCase("es-MX");
     if (username !== STAFF_USERNAME) throw Error("Usuario no válido.");
     await loginStaff(username, $("password").value);
-    if (!(await enter()))
-      $("loginMessage").textContent ||= "No autorizado para este taller.";
+    if (!(await enter())) {
+      if (!$("loginMessage").textContent || $("loginMessage").textContent === "Verificando acceso…")
+        $("loginMessage").textContent = "No autorizado para este taller.";
+    } else $("loginMessage").textContent = "";
   } catch (error) {
     $("loginMessage").textContent =
       error?.message ||
       "No se pudo iniciar sesión. Revisa tus datos y conexión.";
   } finally {
     submit.disabled = false;
+    submit.textContent = "Entrar al portal";
   }
 });
 $("signout").addEventListener("click", async () => {
@@ -264,7 +273,10 @@ document.addEventListener("keydown", (event) => {
     $("accountMenu").querySelector("summary").focus();
   }
 });
-function startWelcomeTour(auto = false) {
+async function startWelcomeTour(auto = false) {
+  const user = currentUser;
+  try { await ensureTourAssets(); } catch {}
+  if (!user || user !== currentUser) return;
   const driverFactory = window.driver?.js?.driver;
   if (typeof driverFactory !== "function") {
     if (!auto)
@@ -543,7 +555,7 @@ async function loadRecords() {
     renderMobileOrders();
     renderGrid();
     if (calendar || !$("calendarSection").hidden) renderCalendar();
-    if (window.Tabulator)
+    if (!recordsFailed)
       message(
         records.length === 1000
           ? "Se muestran las últimas 1000 órdenes; los contadores corresponden a esa lista."
@@ -578,14 +590,40 @@ function filterRow(row) {
     (!$("filterDate").value || row.requested_date === $("filterDate").value)
   );
 }
-function renderGrid() {
-  if (!window.Tabulator) {
-    message(
-      "No se pudo cargar la tabla. Revisa la conexión y pulsa Actualizar.",
-      true,
-    );
-    return;
+// Las librerías visuales no son requisito para iniciar sesión.
+const isAndroid = /Android/i.test(navigator.userAgent || "");
+const lightOrders = () => mobileCalendar.matches || isAndroid;
+const assetPromises = new Map();
+function loadOptionalAsset(url, style=false) {
+  if (!assetPromises.has(url)) {
+    const promise = new Promise((resolve,reject)=>{
+      const element=document.createElement(style?"link":"script");
+      if(style){element.rel="stylesheet";element.href=url;}else{element.src=url;element.async=true;}
+      const timer=setTimeout(()=>{element.remove();reject(Error("Carga agotada"));},18000);
+      element.onload=()=>{clearTimeout(timer);resolve();};
+      element.onerror=()=>{clearTimeout(timer);element.remove();reject(Error("Recurso no disponible"));};
+      document.head.append(element);
+    }).catch(error=>{assetPromises.delete(url);throw error;});
+    assetPromises.set(url,promise);
   }
+  return assetPromises.get(url);
+}
+function ensureTourAssets(){
+  return Promise.all([loadOptionalAsset("https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css",true),loadOptionalAsset("https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js")]);
+}
+let gridLoading=false;
+function ensureDesktopGrid(){
+  if(lightOrders()||!currentUser||gridLoading)return;
+  if(window.Tabulator){renderGrid();return;}
+  gridLoading=true;const user=currentUser;
+  Promise.all([loadOptionalAsset("https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/css/tabulator.min.css",true),loadOptionalAsset("https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/js/tabulator.min.js")]).then(()=>{
+    if(currentUser===user&&!lightOrders())renderGrid();
+  }).catch(()=>{ /* La lista ligera permanece disponible. */ }).finally(()=>{gridLoading=false;});
+}
+function renderGrid() {
+  const section=$("ordersSection");
+  if(lightOrders()||!window.Tabulator){section.classList.add("orders-light");if(!lightOrders())ensureDesktopGrid();return;}
+  section.classList.remove("orders-light");
   if (!grid) {
     grid = new Tabulator("#ordersTable", {
       data: records,
@@ -702,7 +740,7 @@ function renderGrid() {
 function stateBadge(state) {
   const badge = document.createElement("span");
   badge.className =
-    "state-badge state--" + (Object.hasOwn(states, state) ? state : "unknown");
+    "state-badge state--" + (Object.prototype.hasOwnProperty.call(states, state) ? state : "unknown");
   badge.textContent = states[state] || "Sin estado";
   return badge;
 }
@@ -1217,7 +1255,7 @@ async function renderCalendar() {
       eventClassNames: (info) => [
         "calendar-entry",
         "calendar-entry--" +
-          (Object.hasOwn(states, info.event.extendedProps.status)
+          (Object.prototype.hasOwnProperty.call(states, info.event.extendedProps.status)
             ? info.event.extendedProps.status
             : "unknown"),
       ],
@@ -1256,9 +1294,12 @@ async function renderCalendar() {
   }
   syncCalendarView({ view: calendar.view });
 }
-mobileCalendar.addEventListener("change", () => {
+const viewportChanged = () => {
+  if(currentUser)renderGrid();
   calendar?.changeView(mobileCalendar.matches ? "listWeek" : "dayGridMonth");
-});
+};
+if(mobileCalendar.addEventListener)mobileCalendar.addEventListener("change",viewportChanged);
+else if(mobileCalendar.addListener)mobileCalendar.addListener(viewportChanged);
 document.querySelectorAll("[data-tab]").forEach((button) =>
   button.addEventListener("click", () => {
     const changed=button.getAttribute("aria-selected")!=="true";
@@ -1592,7 +1633,7 @@ let bikeOwner=null,bikeSaving=false,bikeDraftId=null,manualDraftKey=null,manualC
 let editingBike=false;
 function openAddBike(c,bike=null){
  if(bikeSaving||!currentUser||c.archived_at)return;
- editingBike=!!bike;bikeOwner=c;bikeDraftId=bike?.id||crypto.randomUUID();$("addBikeForm").reset();$("addBikeOwner").textContent=c.full_name;
+ editingBike=!!bike;bikeOwner=c;bikeDraftId=bike?.id||newUuid();$("addBikeForm").reset();$("addBikeOwner").textContent=c.full_name;
  $("addBikeTitle").textContent=bike?"Editar motocicleta":"Agregar motocicleta";
  if(bike)for(const name of ["model","model_year","plate","vin"])$("addBikeForm").elements.namedItem(name).value=bike[name]??"";
  showOrderFeedback("addBikeMessage","");$("addBikeDialog").showModal();
@@ -1893,7 +1934,7 @@ function renderCustomerMatches() {
 }
 $("newForm").elements.namedItem("client_phone").addEventListener("input",renderCustomerMatches);
 $("newOrder").addEventListener("click", () => {
-  newOrderIdentity=null;manualDraftKey=crypto.randomUUID();resetManualChoice();
+  newOrderIdentity=null;manualDraftKey=newUuid();resetManualChoice();
   for(const name of ["client_name","client_phone","motorcycle","motorcycle_year"])$("newForm").elements.namedItem(name).readOnly=false;
   $("customerMatches").hidden=true;
   showOrderFeedback("newMessage", "");
@@ -2158,7 +2199,7 @@ async function openOrder(id) {
     const data = await readLines(db, id);
     if (version !== orderLoadVersion || !$("orderDialog").open) return;
     serviceLines = data;
-    savedLines = structuredClone(data);
+    savedLines = JSON.parse(JSON.stringify(data));
     linesLoaded = true;
     renderLines();
     setLineControls(false);syncFinanceLineLock();
@@ -2173,7 +2214,7 @@ async function openOrder(id) {
 // Se almacenan como una nota estructurada en el campo existente de notas internas.
 function bookingProposalData(record) {
   const matches = [...String(record.internal_notes || "").matchAll(/^\[TF_PROPUESTA (\d{4}-\d{2}-\d{2}) \| ([^\]\n]+)\]$/gm)];
-  const last = matches.at(-1);
+  const last = matches[matches.length-1];
   return last ? {date:last[1],slot:last[2]} : null;
 }
 function renderBookingApproval() {
@@ -2534,7 +2575,7 @@ async function saveLines() {
       serviceLines,
       savedLines,
     );
-    savedLines = structuredClone(serviceLines);
+    savedLines = JSON.parse(JSON.stringify(serviceLines));
     linesDirty = false;
     showOrderFeedback("pdfMessage", "");
     renderLines();
@@ -2685,7 +2726,7 @@ function renderOrderQuotes(){
  $("orderQuoteStatus").textContent=charge?"Importe final":pending?"Por autorizar":approved?"Autorizada":f.quotes.length?"Sin autorización":"Sin cotizar";
  if(charge||approved||pending){const q=charge||pending||approved;finMetrics(holder,[[charge?"Importe final":pending?"Presupuesto pendiente":"Importe autorizado",moneyCents(q.total_cents)]]);}
  if(!charge&&!canceled){
-  const discount=finField(holder,"Descuento en MXN","number",String(Number(pending?.discount_cents??approved?.discount_cents??0)/100));const key=crypto.randomUUID();
+  const discount=finField(holder,"Descuento en MXN","number",String(Number(pending?.discount_cents??approved?.discount_cents??0)/100));const key=newUuid();
   holder.append(crmNode("p","crm-empty","Se utilizará el desglose de trabajos y refacciones de esta orden."));
   const bar=crmNode("div","crm-actions");
   bar.append(finButton(pending?"Nueva versión":"Crear cotización",()=>{try{const d=finAmount(discount);if(pending&&!confirm("¿Sustituir la cotización pendiente por una nueva versión?"))return;void runQuoteAction("quote",{key,discount_cents:d});}catch(e){finFeedback(holder,e.message,true);}},true));
@@ -2777,7 +2818,7 @@ function renderOrderFinance(){
  const form=crmNode("section","cash-action-form");holder.append(form);const amount=finField(form,"Importe a cobrar (MXN)","number",String(balance/100)),method=finMethod(form);
  const tender=crmNode("div","cash-tender");form.append(tender);const received=finField(tender,"Efectivo recibido (MXN)","number",String(balance/100)),quick=crmNode("div","crm-actions");
  for(const label of ["Exacto","$200","$500","$1,000"]){quick.append(finButton(label,()=>{received.value=label==="Exacto"?amount.value:label.replace(/[$,]/g,"");update();}));}tender.append(quick);
- const change=crmNode("div","cash-balance");tender.append(change);const note=finField(form,"Referencia (opcional)","text"),key=crypto.randomUUID();
+ const change=crmNode("div","cash-balance");tender.append(change);const note=finField(form,"Referencia (opcional)","text"),key=newUuid();
  const submit=finButton("Confirmar cobro",()=>{try{const value=finAmount(amount);if(value<=0||value>balance)throw Error("El importe debe estar entre cero y el saldo pendiente.");const cash=method.value==="efectivo",r=cash?finAmount(received):null;if(cash&&r<value)throw Error("El efectivo recibido no cubre el pago.");if(confirm("¿Confirmas el cobro de "+moneyCents(value)+(cash?" y el cambio de "+moneyCents(r-value):"")+"?"))void runOrderFin("pay",{key,amount_cents:value,method:method.value,note:note.value,received_cents:r});}catch(e){finFeedback(holder,e.message,true);}},true);form.append(submit);
  function update(){tender.hidden=method.value!=="efectivo";try{const a=finAmount(amount),r=tender.hidden?a:finAmount(received);change.replaceChildren(crmNode("span","",r>=a?"Cambio a entregar":"Efectivo faltante"),crmNode("strong",r>=a?"cash-positive":"cash-negative",moneyCents(Math.abs(r-a))));submit.disabled=a<=0||a>balance||r<a;submit.textContent="Confirmar cobro · "+moneyCents(a);}catch{change.textContent="Introduce un importe válido.";submit.disabled=true;}}
  amount.addEventListener("input",update);received.addEventListener("input",update);method.addEventListener("change",update);update();
@@ -2844,7 +2885,7 @@ async function loadCash(){
  actions.append(finButton("Cobrar servicio",()=>switchFinanceView("sales"),true));
  for(const [action,title] of [["cash_income","Entrada"],["cash_expense","Salida"]]){
  actions.append(finButton(title,()=>cashForm(form,title+" de dinero",box=>{
- const amount=finField(box,"Importe en efectivo (MXN)"),note=finField(box,"Motivo","text");const key=crypto.randomUUID();
+ const amount=finField(box,"Importe en efectivo (MXN)"),note=finField(box,"Motivo","text");const key=newUuid();
  box.append(finButton("Confirmar "+title.toLowerCase(),()=>{try{const cents=finAmount(amount);if(cents<=0||note.value.trim().length<2)throw Error("Completa importe y motivo.");if(confirm("¿Registrar "+title.toLowerCase()+" de "+moneyCents(cents)+"?"))void runCash(action,{session_id:session.id,key,amount_cents:cents,method:"efectivo",note:note.value.trim()});}catch(e){finFeedback(form,e.message,true);}},true));
  })));
  }
@@ -3076,3 +3117,20 @@ $("pdfShare").addEventListener("click", async () => {
     documentBusy = false;
   }
 });
+
+// Restaurar sesión sólo después de registrar todos los controles e inicializar el estado.
+async function initializePortal(){
+  const submit=$("loginForm").querySelector("button");
+  $("ordersSection").classList.add("orders-light");
+  if(!db){$("setupNotice").hidden=false;$("loginMessage").textContent="Configuración no disponible. Recarga el acceso.";$("loginRetry").hidden=false;return;}
+  try{
+    const {data,error}=await db.auth.getSession();
+    if(error)throw error;
+    if(data.session)await enter();
+    if(!currentUser)$("loginMessage").textContent="";
+  }catch{$("loginMessage").textContent="No se pudo recuperar la sesión. Intenta iniciar sesión.";}finally{
+    if(window.tfSetLoginReady)window.tfSetLoginReady();
+    submit.disabled=false;submit.textContent="Entrar al portal";
+  }
+}
+void initializePortal();
