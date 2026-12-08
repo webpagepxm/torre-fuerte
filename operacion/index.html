@@ -15,28 +15,12 @@
     <link rel="icon" href="../assets/emblema-mono.png" />
     <link
       rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/css/tabulator.min.css"
-    />
-    <link
-      rel="stylesheet"
       href="../assets/ui-interactions.css?v=premium-20261111-1"
     />
-    <link rel="stylesheet" href="./style.css?v=pilot-comanda-2" />
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.css"
-    />
-    <script src="../tf-config.js" onerror="this.remove()"></script>
-    <script
-      defer
-      src="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/js/tabulator.min.js"
-    ></script>
-    <script
-      defer
-      src="https://cdn.jsdelivr.net/npm/driver.js@1.10.2/dist/driver.js.iife.js"
-    ></script>
-    <script type="module" src="./atmosphere.js?v=final-20261111-1"></script>
-    <script type="module" src="./app.js?v=pilot-comanda-2"></script>
+    <link rel="stylesheet" href="./style.css?v=android-login-1" />
+    <script src="../tf-config.js?v=android-login-1"></script>
+    <script defer src="./login-bootstrap.js?v=android-login-1"></script>
+    <script type="module" id="opsAppModule" src="./app.js?v=android-login-1"></script>
     <script defer src="./install-app.js?v=android-guide-visible-20261111-2"></script>
   </head>
   <body>
@@ -186,9 +170,11 @@
                 autocomplete="current-password"
                 required
             /></label>
-            <button class="primary" type="submit">Entrar al portal</button>
+            <button class="primary" type="submit" disabled>Preparando acceso…</button>
           </form>
-          <p class="footnote" id="loginMessage" role="status"></p>
+          <p class="footnote" id="loginMessage" role="status">Conectando con el taller…</p>
+          <a id="loginRetry" class="jump-link" href="./?v=android-login-1" hidden>Recargar acceso</a>
+          <noscript><p class="alert err">Activa JavaScript en Chrome para entrar al taller.</p></noscript>
           <aside class="android-install" id="androidInstall" aria-label="Instalar Torre Fuerte en Android">
             <img
               class="android-install-illustration"
