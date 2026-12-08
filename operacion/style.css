@@ -3197,3 +3197,130 @@ dialog::backdrop {
 
 /* Inicio ligero: las tarjetas funcionan incluso si el CDN de tablas no responde. */
 #ordersSection.orders-light #ordersTable,#ordersSection.orders-light #ordersPagination{display:none!important}#ordersSection.orders-light .mobile-orders{display:grid;gap:10px;padding:12px 16px}#ordersSection.orders-light #moreOrders:not([hidden]){display:block}#loginRetry[hidden]{display:none!important}.ops-lite #motionToggle,.ops-lite .aurora-frame{display:none!important}.ops-lite *{scroll-behavior:auto!important}.ops-lite .signin,.ops-lite .topbar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.ops-lite .ops-login-art img{max-width:100%;height:auto}.ops-lite .android-install-illustration{max-width:160px}.ops-lite #loginForm button{min-height:48px}.ops-lite #loginForm input{font-size:16px}#loginForm button:disabled{cursor:wait}
+
+/* Desktop cards: separate visual layout. Touch/mobile and Android lite retain
+   their existing styles and the authenticated data flow remains unchanged. */
+@media screen and (min-width:761px) and (hover:hover) and (pointer:fine) {
+  html.ops-signed-in:not(.ops-lite) {
+    --desk-card-border:#dce2ed;
+    --desk-card-radius:14px;
+    --desk-card-bg:#fff;
+    --desk-card-shadow:0 2px 8px #27325308;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .workspacehead {
+    padding:20px 24px; margin-bottom:16px; border:1px solid var(--desk-card-border);
+    border-radius:var(--desk-card-radius); background:var(--desk-card-bg);
+    box-shadow:var(--desk-card-shadow);
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .workspace-module-hint {
+    display:block; color:var(--muted); margin:6px 0 0; font-size:13px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .workspacehead h1 {font-weight:600}
+  html.ops-signed-in:not(.ops-lite) #workspace .headbuttons {flex-shrink:0}
+  html.ops-signed-in:not(.ops-lite) #workspace .activity-summary:not([hidden]) {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));
+    gap:12px;align-items:stretch;border:0;margin:0 0 20px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .state-filter {
+    display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;
+    min-height:96px;gap:10px;padding:16px;border:1px solid var(--desk-card-border);
+    border-radius:12px;background:var(--desk-card-bg);box-shadow:var(--desk-card-shadow);
+    white-space:normal;text-align:left;color:var(--muted);font-size:13px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .state-filter strong {
+    background:transparent;padding:0;text-align:left;
+    font-family:inherit;font-size:29px;font-weight:650;line-height:1.1;
+    font-variant-numeric:tabular-nums;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .state-filter:hover {border-color:var(--field-line);background:#fafbff}
+  html.ops-signed-in:not(.ops-lite) #workspace .state-filter.is-current {
+    background:var(--confirmed-bg);border-color:var(--red);color:var(--ink);
+    box-shadow:inset 0 0 0 1px var(--red);
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .workbench {gap:16px}
+  html.ops-signed-in:not(.ops-lite) #workspace .panel {
+    border:1px solid var(--desk-card-border);border-radius:var(--desk-card-radius);
+    box-shadow:var(--desk-card-shadow);
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .web-pending-panel {margin-bottom:16px;padding:18px;border-radius:var(--desk-card-radius)}
+  html.ops-signed-in:not(.ops-lite) #workspace .web-pending-row {border-radius:10px;background:white}
+  html.ops-signed-in:not(.ops-lite) #workspace #ordersSection .filters {
+    background:var(--paper);border:1px solid var(--desk-card-border);border-radius:10px;
+    margin:16px;padding:14px;gap:10px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace #ordersTable {
+    margin:0 16px;border:1px solid var(--desk-card-border);border-radius:10px;overflow:hidden;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace #ordersSection .list-footer {
+    background:var(--paper);border:1px solid var(--desk-card-border);
+    margin:12px 16px 16px;padding:10px 14px;border-radius:10px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace #ordersSection.orders-light .mobile-orders {
+    grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .order-card {
+    display:grid;gap:8px;min-width:0;padding:16px;border:1px solid var(--desk-card-border);
+    border-radius:12px;background:var(--desk-card-bg);
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .order-card-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  html.ops-signed-in:not(.ops-lite) #workspace .order-card h3 {font-size:18px;margin:4px 0;overflow-wrap:anywhere}
+  html.ops-signed-in:not(.ops-lite) #workspace .order-card p {color:var(--muted);font-size:13px;margin:0;overflow-wrap:anywhere}
+  html.ops-signed-in:not(.ops-lite) #workspace .order-card button {position:static;justify-self:start;min-height:42px;max-width:none}
+  html.ops-signed-in:not(.ops-lite) #workspace .day-agenda {
+    border:1px solid var(--desk-card-border);border-radius:var(--desk-card-radius);
+    box-shadow:var(--desk-card-shadow);background:var(--desk-card-bg);
+    padding:18px;gap:12px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .day-heading h2 {font-size:18px;font-weight:600}
+  html.ops-signed-in:not(.ops-lite) #workspace .day-agenda .day-orders {gap:8px}
+  html.ops-signed-in:not(.ops-lite) #workspace .day-order {
+    border:1px solid var(--desk-card-border);border-radius:10px;padding:12px;background:var(--paper);
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .day-order:hover {border-color:var(--field-line)}
+  html.ops-signed-in:not(.ops-lite) #workspace .calendar-detail {
+    padding:16px;border:1px solid var(--desk-card-border);border-radius:12px;background:var(--paper);
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .calendar-detail-heading {padding:0 0 12px}
+  html.ops-signed-in:not(.ops-lite) #workspace .calendar-context {
+    margin:0 24px;padding:12px 16px;background:var(--paper);
+    border:1px solid var(--desk-card-border);border-radius:10px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .customer-filters {
+    background:var(--paper);padding:16px;border:1px solid var(--desk-card-border);border-radius:12px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .customer-metrics>div {border-radius:12px}
+  html.ops-signed-in:not(.ops-lite) #workspace #customerProfile .crm-section {
+    border:1px solid var(--desk-card-border);border-radius:12px;padding:16px;background:var(--paper);
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace #customerProfile .crm-bike {background:white}
+  html.ops-signed-in:not(.ops-lite) #workspace .cash-activity {
+    border:1px solid var(--desk-card-border);border-radius:12px;padding:16px;background:var(--paper);
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .cash-movement {
+    border:1px solid var(--desk-card-border);border-radius:9px;padding:12px;background:white;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace .cash-history-row {
+    border:1px solid var(--desk-card-border);border-radius:10px;padding:0 12px;background:white;
+  }
+  html.ops-signed-in:not(.ops-lite) #orderDialog .dialogcontent {background:var(--paper)}
+  html.ops-signed-in:not(.ops-lite) #orderDialog #orderInfo {
+    border:1px solid var(--desk-card-border);border-radius:12px;padding:18px;background:white;
+  }
+  html.ops-signed-in:not(.ops-lite) #orderDialog #bookingApproval,
+  html.ops-signed-in:not(.ops-lite) #orderDialog #orderEditing {
+    border:1px solid var(--desk-card-border);border-radius:12px;padding:18px;background:white;
+  }
+  html.ops-signed-in:not(.ops-lite) #orderDialog .workshop-zone {background:white;border-color:var(--desk-card-border)}
+  html.ops-signed-in:not(.ops-lite) #orderDialog .workshop-zone #orderEditing {background:var(--paper)}
+  html.ops-signed-in:not(.ops-lite) #orderDialog .order-directory {background:white}
+  html.ops-signed-in:not(.ops-lite) #orderDialog .document-export {
+    border:1px solid var(--desk-card-border);border-radius:12px;padding:16px;background:var(--paper);
+  }
+}
+@media screen and (min-width:761px) and (max-width:1000px) and (hover:hover) and (pointer:fine) {
+  html.ops-signed-in:not(.ops-lite) #workspace>.tabs {
+    border:1px solid var(--desk-card-border);border-radius:12px;padding:6px;background:white;gap:6px;
+  }
+  html.ops-signed-in:not(.ops-lite) #workspace>.tabs button {flex:1;justify-content:center;min-width:0}
+  html.ops-signed-in:not(.ops-lite) #workspace .state-filter {padding:12px;min-height:88px}
+}
